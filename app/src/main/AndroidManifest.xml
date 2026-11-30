@@ -98,7 +98,9 @@
             </intent-filter>
         </receiver>
         <activity android:name=".ShizukuApprovalActivity"
+            android:theme="@style/Theme.LocalAdb.ShizukuApproval"
             android:exported="true" android:excludeFromRecents="true"
+            android:taskAffinity=""
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL">
             <intent-filter>
                 <action android:name="${applicationId}.intent.action.REQUEST_PERMISSION" />
