@@ -302,7 +302,7 @@ class ApkInstallContractTest {
         assertTrue(service.contains("setProgress(if (ongoing) 0 else 0, 0, ongoing)"))
         assertTrue(service.contains("APK installed"))
         assertTrue(service.contains("APK installation failed"))
-        assertTrue(service.contains("ApkInstallPolicy.installedChanged"))
+        assertTrue(service.contains("ApkInstallPolicy.verifiedTarget"))
         assertTrue(service.contains("stopForeground(STOP_FOREGROUND_REMOVE)"))
         assertTrue(activity.contains("Close · continue in background"))
         assertTrue(activity.contains("ActivityResultContracts.RequestPermission()"))
@@ -323,7 +323,7 @@ class ApkInstallContractTest {
     @Test fun installedVersionIsVerifiedBeforeReportingAdbSuccess() {
         val code = File("src/main/java/dev/n2k02/localadb/ApkInstallViewModel.kt").readText()
         assertTrue(code.contains("fun installed(): Boolean"))
-        assertTrue(code.contains("ApkInstallPolicy.installedChanged"))
+        assertTrue(code.contains("ApkInstallPolicy.verifiedTarget"))
         assertTrue(code.contains("app.revokeUriPermission(stagedUri()"))
     }
 }

@@ -661,9 +661,13 @@ internal object AndroidAutoPackageInstaller {
         state.value = State(message = "Selection cancelled. Choose an APK to continue.")
     }
 
+    suspend fun cancelForQuit() = withContext(Dispatchers.Main.immediate) {
+        task?.cancel()
+    }
+
     suspend fun shutdownAndJoin(context: Context) = withContext(Dispatchers.Main.immediate) {
         val pendingTask = task
-        pendingTask?.cancelAndJoin()
+        withTimeoutOrNull(5_000L) { pendingTask?.cancelAndJoin() }
         shutdown(context)
     }
 

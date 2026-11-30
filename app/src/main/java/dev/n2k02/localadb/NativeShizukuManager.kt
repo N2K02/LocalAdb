@@ -149,18 +149,25 @@ internal object NativeShizukuManager {
             }
             return
         }
-        if (launch?.isCompleted == false) return
-        if (binderReady(app)) {
-            refresh(app)
-            return
-        }
-        if (!AdbEngine.status.value.connected || !AdbTransport.isConnected) {
-            state.update { it.copy(serviceReady = false, shellUid = null,
-                message = "Waiting for verified ADB shell UID 2000 before starting Shizuku…") }
-            return
-        }
+        val previous = launch
+        if (previous?.isCompleted == false && !explicit) return
         ensureScope()
-        launch = scope.launch { mutex.withLock { startLocked(app) } }
+        launch = scope.launch {
+            previous?.join()
+            mutex.withLock {
+                if (shuttingDown || AdbSettings.stopped(app) || manuallyStopped(app)) return@withLock
+                if (binderReady(app)) {
+                    refresh(app)
+                    return@withLock
+                }
+                if (!AdbEngine.status.value.connected || !AdbTransport.isConnected) {
+                    state.update { it.copy(serviceReady = false, shellUid = null,
+                        message = "Waiting for verified ADB shell UID 2000 before starting Shizuku…") }
+                    return@withLock
+                }
+                startLocked(app)
+            }
+        }
     }
 
     /** ADB watchdog checks both transport and the Shizuku binder. */
@@ -186,7 +193,7 @@ internal object NativeShizukuManager {
     @Synchronized fun stop(context: Context) {
         LocalHelperDiagnostics.cancel()
         val app = context.applicationContext
-        if (shuttingDown) return
+        if (shuttingDown || AdbSettings.stopped(app)) return
         setManuallyStopped(app, true)
         launch?.cancel()
         ensureScope()
@@ -200,7 +207,7 @@ internal object NativeShizukuManager {
         if (shuttingDown || AdbSettings.stopped(app)) return
         setManuallyStopped(app, false)
         if (!AdbEngine.status.value.connected || !AdbTransport.isConnected) {
-            state.update { it.copy(message =
+            state.update { it.copy(manuallyStopped = false, message =
                 "Waiting for verified ADB shell UID 2000 before restarting Shizuku…") }
             return
         }
@@ -213,7 +220,7 @@ internal object NativeShizukuManager {
                     Log.w(TAG, "Restart aborted: the previous Shizuku Binder is still alive")
                     return@withLock
                 }
-                if (AdbEngine.status.value.connected && AdbTransport.isConnected) startLocked(app)
+                if (AdbEngine.status.value.connected && AdbTransport.isConnected && !shuttingDown && !AdbSettings.stopped(app)) startLocked(app)
                 else state.value = Status(
                     message = "Reconnect authorized ADB UID 2000 to restart Shizuku.")
             }

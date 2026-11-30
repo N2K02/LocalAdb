@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -36,6 +37,13 @@ internal object AdbConsole {
     private val history = AdbConsoleHistory()
     private var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var current: Job? = null
+    private var generation = 0L
+
+    private fun updateForCommand(id: Long, transform: (AdbConsoleState) -> AdbConsoleState) {
+        synchronized(lock) {
+            if (id == generation) state.update(transform)
+        }
+    }
     private const val PREFS = "adb_console_bookmarks"
     private const val KEY = "bookmarks"
 
@@ -88,7 +96,8 @@ internal object AdbConsole {
             }
             history.add(command)
             state.update { it.copy(running = true, history = history.snapshot(), notice = null) }
-            current = scope.launch {
+            val id = ++generation
+            val job = scope.launch(start = CoroutineStart.LAZY) {
                 val started = SystemClock.elapsedRealtime()
                 try {
                     val response = AdbTransport.execVerifiedUserCommand(shellCommand, timeoutMs)
@@ -103,7 +112,7 @@ internal object AdbConsole {
                             error = err.localizedMessage ?: "Command execution failed"
                         ) }
                     )
-                    state.update { s ->
+                    updateForCommand(id) { s ->
                         s.copy(
                             running = false,
                             entries = (s.entries + entry).takeLast(AdbConsoleProtocol.MAX_ENTRIES),
@@ -111,24 +120,21 @@ internal object AdbConsole {
                         )
                     }
                 } catch (cancelled: CancellationException) {
-                    state.update { it.copy(running = false, notice = "Command interrupted") }
+                    updateForCommand(id) { it.copy(running = false, notice = "Command interrupted") }
                     throw cancelled
                 } catch (failure: Exception) {
                     val elapsed = SystemClock.elapsedRealtime() - started
-                    state.update { s -> s.copy(
+                    updateForCommand(id) { s -> s.copy(
                         running = false,
                         entries = (s.entries + AdbConsoleEntry(
                             command, "", null, elapsed, failure.localizedMessage ?: "Execution failed"
                         )).takeLast(AdbConsoleProtocol.MAX_ENTRIES)
                     ) }
                 }
-            }.also { job ->
-                job.invokeOnCompletion {
-                    synchronized(lock) {
-                        if (current === job) state.update { it.copy(running = false) }
-                    }
-                }
             }
+            current = job
+            job.invokeOnCompletion { updateForCommand(id) { it.copy(running = false) } }
+            job.start()
         }
     }
 
@@ -152,13 +158,14 @@ internal object AdbConsole {
 
     suspend fun shutdown() {
         val job = synchronized(lock) {
+            generation++
             current?.cancel()
             scope.cancel()
             current
         }
         kotlinx.coroutines.withTimeoutOrNull(5_000L) { job?.join() }
         synchronized(lock) {
-            current = null
+            if (current?.isCompleted != false) current = null
             history.clear()
             state.value = AdbConsoleState()
         }

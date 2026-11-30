@@ -143,21 +143,25 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
      */
     fun installWithAdb() {
         if (state.value.phase != ApkInstallUiState.Phase.READY) return
-        val ready = NativeShizukuManager.state.value.serviceReady && runCatching {
-            Shizuku.pingBinder() && Shizuku.getUid() == Process.SHELL_UID
-        }.getOrDefault(false)
+        installing()
+        viewModelScope.launch {
+        val ready = withContext(Dispatchers.IO) {
+            NativeShizukuManager.serving(app) && runCatching {
+                Shizuku.pingBinder() && Shizuku.getUid() == Process.SHELL_UID
+            }.getOrDefault(false)
+        }
         if (!ready) {
             resetReady("Shizuku is not ready. Start the Shizuku server or choose Native install.", error = true)
             appLog.append("APK installer: Shizuku shell not ready")
-            return
+            return@launch
         }
-        installing()
         val request = Intent(app, ApkInstallForegroundService::class.java).apply {
             action = ApkInstallForegroundService.ACTION_INSTALL
             putExtra(ApkInstallForegroundService.EXTRA_SESSION, session)
             putExtra(ApkInstallForegroundService.EXTRA_PACKAGE, state.value.packageName)
             putExtra(ApkInstallForegroundService.EXTRA_NAME, state.value.name)
             state.value.targetVersionCode?.let { putExtra(ApkInstallForegroundService.EXTRA_TARGET_VERSION, it) }
+            putExtra(ApkInstallForegroundService.EXTRA_BASELINE_UNKNOWN, state.value.installedVersionUnknown)
             priorVersion?.let { putExtra(ApkInstallForegroundService.EXTRA_OLD_VERSION, it) }
             priorUpdate?.let { putExtra(ApkInstallForegroundService.EXTRA_OLD_UPDATE, it) }
         }
@@ -166,6 +170,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             appLog.append("APK installer: foreground Shizuku install started")
         } catch (failure: Exception) {
             resetReady("Could not start background installer: ${failure.message}", error = true)
+        }
         }
     }
 

@@ -20,7 +20,7 @@ class ShizukuUidReadinessContractTest {
             s.indexOf("launch?.cancel()", s.indexOf("fun restart(context")))
     }
 
-    @Test fun helperWaitsForAdbAndShizukuUidAndClosesLateCallbacks() {
+    @Test fun helperRequiresLiveShizukuIndependentlyOfAdbAndClosesLateCallbacks() {
         val s = source("LocalHelperDiagnostics")
         assertTrue(s.contains("NativeShizukuManager.serving(context)"))
         assertTrue(s.contains("Verified Shizuku UID 2000 connection lost"))

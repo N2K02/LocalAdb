@@ -76,7 +76,10 @@ class MainActivity : ComponentActivity() {
         LiveUpdater.onResume(this)
         // Handles permission approval from Android App Info without requiring
         // a manual Retry button. start() is idempotent.
-        if (!quitting && canUseLocalNetwork()) AdbEngine.start(applicationContext)
+        if (!quitting) {
+            if (canUseLocalNetwork()) AdbEngine.start(applicationContext)
+            lifecycleScope.launch(Dispatchers.IO) { NativeShizukuManager.refresh(applicationContext) }
+        }
     }
     override fun onPause() {
         AndroidAutoPackageInstaller.onPause()
@@ -99,8 +102,12 @@ class MainActivity : ComponentActivity() {
                         AdbConsole.shutdown()
                     } finally {
                         try {
-                            runCatching { AndroidAutoPackageInstaller.shutdownAndJoin(applicationContext) }
-                            NativeShizukuManager.shutdown(applicationContext)
+                            runCatching { AndroidAutoPackageInstaller.cancelForQuit() }
+                            try {
+                                NativeShizukuManager.shutdown(applicationContext)
+                            } finally {
+                                runCatching { AndroidAutoPackageInstaller.shutdownAndJoin(applicationContext) }
+                            }
                         } finally {
                             try {
                                 AdbEngine.shutdown(applicationContext)

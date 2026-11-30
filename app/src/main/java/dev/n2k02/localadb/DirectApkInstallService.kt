@@ -54,7 +54,7 @@ class DirectApkInstallService : IDirectApkInstallService.Stub() {
                 id, "base.apk", "-"
             ).redirectErrorStream(true).start()
             try {
-                runBounded(process) {
+                val output = runBounded(process) {
                     var written = 0L
                     ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(apk.fileDescriptor)).use { input ->
                     process.outputStream.use { output ->
@@ -70,10 +70,9 @@ class DirectApkInstallService : IDirectApkInstallService.Stub() {
                     output.flush()
                     }
                     }
-                }.let { output ->
+                }
                 check(output.contains("Success", ignoreCase = true)) {
                     "APK transfer failed: ${output.take(300)}"
-                }
                 }
             } finally {
                 if (process.isAlive) process.destroyForcibly()
