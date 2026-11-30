@@ -7,10 +7,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.window.DialogProperties
 import dev.n2k02.theme.N2K02Theme
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuApiConstants
@@ -69,28 +68,33 @@ class ShizukuApprovalActivity : ComponentActivity() {
         val label = runCatching { application.loadLabel(packageManager).toString() }
             .getOrDefault(application.packageName)
         setContent {
+            // A single real dialog window. Drawing a Surface on this host
+            // would cover the requesting app even though the window is translucent.
             N2K02Theme {
-                Surface(color = MaterialTheme.colorScheme.background) {
-                    AlertDialog(
-                        onDismissRequest = { respond(false, false) },
-                        title = { Text("Allow Shizuku API access?") },
-                        text = { Text(
-                            "$label (" + application.packageName + ") is requesting privileged " +
-                            "Shizuku API access with Android shell UID 2000. " +
-                            "Only grant this to an app you trust."
-                        ) },
-                        confirmButton = {
-                            TextButton(onClick = { respond(true, true) }) {
-                                Text("Allow")
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { respond(false, false) }) {
-                                Text("Deny")
-                            }
+                AlertDialog(
+                    onDismissRequest = { respond(false, false) },
+                    properties = DialogProperties(
+                        dismissOnBackPress = true,
+                        dismissOnClickOutside = true,
+                        usePlatformDefaultWidth = true,
+                    ),
+                    title = { Text("Allow Shizuku API access?") },
+                    text = { Text(
+                        "$label (" + application.packageName + ") is requesting privileged " +
+                        "Shizuku API access with Android shell UID 2000. " +
+                        "Only grant this to an app you trust."
+                    ) },
+                    confirmButton = {
+                        TextButton(onClick = { respond(true, true) }) {
+                            Text("Allow")
                         }
-                    )
-                }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { respond(false, false) }) {
+                            Text("Deny")
+                        }
+                    }
+                )
             }
         }
     }
