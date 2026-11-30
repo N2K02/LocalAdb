@@ -12,13 +12,21 @@ class LocalNetworkPermissionContractTest {
         assertTrue(activity.contains("AdbNetworkAccess.PERMISSION"))
         assertTrue(activity.contains("ActivityResultContracts.RequestPermission()"))
         assertTrue(activity.contains("AdbNetworkAccess.granted(this)"))
-        assertTrue(activity.contains("AdbNetworkAccess.granted(this)"))
         assertTrue(activity.contains("if (canUseLocalNetwork())"))
         assertTrue(activity.contains("requestLocalNetwork.launch(localNetworkPermission)"))
         assertTrue(activity.contains("AdbEngine.start(applicationContext, explicit = freshLaunch)"))
         assertTrue(activity.contains("freshLaunch = savedInstanceState == null"))
-        assertTrue(activity.contains("if (freshLaunch) AdbSettings.markForegroundOpened(applicationContext)"))
+        val freshLaunchBlock = activity.substringAfter("freshLaunch = savedInstanceState == null")
+            .substringBefore("startAdbWhenPermitted()")
+        assertTrue(Regex("""if\s*\(freshLaunch\)\s*\{[^}]*AdbSettings\.markForegroundOpened\(applicationContext\)[^}]*\}""")
+            .containsMatchIn(freshLaunchBlock))
+        assertTrue(freshLaunchBlock.indexOf("NativeShizukuManager.resumeAfterQuit()") >= 0)
         assertFalse(activity.contains("super.onCreate(savedInstanceState)\n        AdbEngine.start("))
+        val engine = base.resolve("AdbEngine.kt").readText()
+        val start = engine.substringAfter("fun start(context: Context").substringBefore("fun updateHelperRecovery")
+        val permissionGate = start.indexOf("!AdbNetworkAccess.granted(app)")
+        assertTrue(permissionGate >= 0 && permissionGate < start.indexOf("SharedAdbHostAdapter.core(app)"))
+        assertTrue(activity.contains("if (quitting) return@registerForActivityResult"))
     }
 
     @Test fun permissionIsDeclaredButCannotBeAssumedGranted() {
