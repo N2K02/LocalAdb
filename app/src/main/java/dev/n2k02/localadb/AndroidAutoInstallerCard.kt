@@ -45,14 +45,14 @@ internal fun AndroidAutoInstallerCard() {
     ModernPanel(Modifier.fillMaxWidth(), DashboardTone.NEUTRAL, compact = true) {
         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             ModernSectionHeader(
-                title = "ADB package installer",
+                title = "APK installer",
                 subtitle = "Choose an APK, then select one installation method",
                 icon = Icons.Rounded.Android,
                 tone = DashboardTone.NEUTRAL,
                 status = when {
                     state.pending || state.busy -> "Working"
-                    server.serviceReady -> "ADB ready"
-                    else -> "ADB offline"
+                    server.serviceReady -> "Shizuku ready"
+                    else -> "Shizuku offline"
                 },
                 statusTone = when {
                     state.pending || state.busy -> DashboardTone.WARN
@@ -103,7 +103,7 @@ internal fun AndroidAutoInstallerCard() {
                     Icon(Icons.Rounded.InstallMobile, contentDescription = null,
                         modifier = Modifier.size(19.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("Shizuku install")
+                    Text("Shizuku assisted")
                 }
             }
             if (state.packageName != null) {
@@ -134,7 +134,7 @@ internal fun AndroidAutoInstallerCard() {
                         Icon(Icons.Rounded.PhoneAndroid, contentDescription = null,
                             modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text("Direct ADB", maxLines = 1)
+                        Text("Shizuku direct", maxLines = 1)
                     }
                 }
                 TextButton(
@@ -174,7 +174,7 @@ internal fun AndroidAutoInstallerCard() {
                 if (showDetails) AndroidAutoInstallerDetails(state)
             }
             if (!server.serviceReady) {
-                Text("Start the embedded ADB manager for the shell-assisted method.",
+                Text("Start Shizuku for assisted or direct installation. The Android system installer does not require it.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -261,7 +261,7 @@ private fun AndroidAutoInstallerDetails(state: AndroidAutoPackageInstaller.State
             state.installMethod?.let {
                 InstallerDetailRow("Method",
                     when (it) {
-                        "DIRECT_ADB" -> "ADB shell · direct"
+                        "DIRECT_ADB" -> "Shizuku · direct shell"
                         "SHELL" -> "Shizuku · system installer"
                         else -> "System installer"
                     })
@@ -299,7 +299,7 @@ private fun AndroidAutoInstallerDetails(state: AndroidAutoPackageInstaller.State
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         if (state.installMethod == "DIRECT_ADB")
-                            "Direct ADB installs do not claim Google Play attribution. The chosen installer of record may differ from the actual initiator."
+                            "Direct Shizuku installs do not claim Google Play attribution. The chosen installer of record may differ from the actual initiator."
                         else "Google Play attribution does not guarantee this app will appear in Android Auto.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

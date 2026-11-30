@@ -136,7 +136,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             info.versionCode.toLong()
         }
 
-    /** Primary Install button: perform a real ADB-shell package installation,
+    /** Primary Shizuku button: perform a Shizuku-backed shell package installation,
      * without opening the system installer. No automatic privileged fallback.
      */
     fun installWithAdb() {
@@ -145,8 +145,8 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             Shizuku.pingBinder() && Shizuku.getUid() == Process.SHELL_UID
         }.getOrDefault(false)
         if (!ready) {
-            resetReady("ADB is not connected. Connect LocalADB or choose Native install.", error = true)
-            appLog.append("APK installer: ADB shell not ready")
+            resetReady("Shizuku is not ready. Start the Shizuku server or choose Native install.", error = true)
+            appLog.append("APK installer: Shizuku shell not ready")
             return
         }
         installing()
@@ -160,7 +160,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
         }
         try {
             app.startForegroundService(request)
-            appLog.append("APK installer: foreground ADB install started")
+            appLog.append("APK installer: foreground Shizuku install started")
         } catch (failure: Exception) {
             resetReady("Could not start background installer: ${failure.message}", error = true)
         }

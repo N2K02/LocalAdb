@@ -202,7 +202,7 @@ internal object AndroidAutoPackageInstaller {
             return
         }
         state.value = state.value.copy(busy = true, pending = false,
-            resultStatus = ResultStatus.INSTALLING, message = "Preparing direct ADB installation…")
+            resultStatus = ResultStatus.INSTALLING, message = "Preparing direct Shizuku installation…")
         task?.cancel()
         task = scope.launch {
             val app = activity.applicationContext
@@ -239,7 +239,7 @@ internal object AndroidAutoPackageInstaller {
                     initiatingPackage = source.initiating,
                     installingPackage = source.installing,
                     attributionStatus = verdict,
-                    message = if (changed) "Installed using ADB shell. $verdict"
+                    message = if (changed) "Installed using Shizuku shell. $verdict"
                         else "Package manager reported success; installed version could not be verified. $verdict",
                     details = DirectInstallAttribution.sourceDetails(requestedInstaller, source)
                 )
@@ -428,7 +428,7 @@ internal object AndroidAutoPackageInstaller {
             "Selected APK is missing or too large"
         }
         check(Shizuku.pingBinder() && Shizuku.getUid() == Process.SHELL_UID) {
-            "ADB shell authorization unavailable"
+            "Shizuku shell authorization unavailable"
         }
         val requestedInstaller = DirectInstallAttribution.requestedInstaller(context)
         val args = Shizuku.UserServiceArgs(ComponentName(context, DirectApkInstallService::class.java))

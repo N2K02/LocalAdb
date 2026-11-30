@@ -112,7 +112,7 @@ class ApkInstallForegroundService : Service() {
         activeInstallLabel = label
         // startForeground is called immediately, before any potentially blocking APK operations.
         appLog.append("APK notification: foreground start; " + notificationAvailability())
-        startForeground(ACTIVE_ID, notification("Installing $label", "Installing via ADB…", true))
+        startForeground(ACTIVE_ID, notification("Installing $label", "Installing via Shizuku…", true))
         val priorVersion = if (intent.hasExtra(EXTRA_OLD_VERSION))
             intent.getLongExtra(EXTRA_OLD_VERSION, -1L) else null
         val priorUpdate = if (intent.hasExtra(EXTRA_OLD_UPDATE))
@@ -126,12 +126,12 @@ class ApkInstallForegroundService : Service() {
                     val file = ApkInstallProvider.file(applicationContext, session)
                     reportStage(session, "Validating APK compatibility and signature")
                     AndroidAutoPackageInstaller.validateInstallCompatibility(applicationContext, file)
-                    reportStage(session, "Connecting privileged ADB package manager")
+                    reportStage(session, "Connecting to Shizuku shell installer")
                     AndroidAutoPackageInstaller.installDirect(applicationContext, file) { step ->
                         reportStage(session, step)
                     }
                 }
-                reportStage(session, "ADB package manager returned: $result")
+                reportStage(session, "Shizuku shell installer returned: $result")
                 check(result == "Success") { "Package manager: $result" }
                 reportStage(session, "Verifying installed package version")
                 val installed = withContext(Dispatchers.IO) {
@@ -146,7 +146,7 @@ class ApkInstallForegroundService : Service() {
                 }
                 ok = installed
                 message = if (installed) "$label installed successfully"
-                    else "ADB reported success but installation could not be verified"
+                    else "Shizuku shell installer reported success but installation could not be verified"
             } catch (failure: Exception) {
                 message = "Installation failed: ${failure.message ?: failure.javaClass.simpleName}"
                 Log.w("LocalAdbApkInstall", "Background install failed", failure)

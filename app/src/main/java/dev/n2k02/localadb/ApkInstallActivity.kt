@@ -552,7 +552,7 @@ class ApkInstallActivity : ComponentActivity() {
                                     modifier = Modifier.weight(0.98f),
                                     shape = MaterialTheme.shapes.extraLarge,
                                     contentPadding = PaddingValues(horizontal = 2.dp)
-                                ) { Text("Install", maxLines = 1,
+                                ) { Text("Shizuku", maxLines = 1,
                                     style = MaterialTheme.typography.labelMedium) }
                             }
                         }
@@ -562,7 +562,7 @@ class ApkInstallActivity : ComponentActivity() {
                                 horizontalArrangement = Arrangement.End
                             ) {
                                 TextButton(onClick = {
-                                    model.resetReady("Connect ADB or use Native install.")
+                                    model.resetReady("Start Shizuku or use Native install.")
                                 }) { Text("Back") }
                                 Button(onClick = ::requestUnknownSources) { Text("Settings") }
                             }

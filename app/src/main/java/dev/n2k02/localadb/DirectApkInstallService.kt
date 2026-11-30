@@ -24,7 +24,7 @@ class DirectApkInstallService : IDirectApkInstallService.Stub() {
         apk: ParcelFileDescriptor?, length: Long, installerPackageName: String?,
         callback: IInstallProgressCallback?
     ): String {
-        check(Process.myUid() == Process.SHELL_UID) { "Direct install requires ADB shell UID" }
+        check(Process.myUid() == Process.SHELL_UID) { "Direct Shizuku install requires Android shell UID" }
         requireNotNull(apk) { "APK descriptor missing" }
         require(length in 1..ApkInstallPolicy.MAX_APK_BYTES) { "Invalid APK size" }
         check(Os.fstat(apk.fileDescriptor).st_size == length) { "APK size changed" }
