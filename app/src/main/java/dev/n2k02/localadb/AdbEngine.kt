@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.provider.Settings
 import dev.n2k02.adb.core.AdbCore
+import dev.n2k02.adb.core.AdbNetworkAccess
 import dev.n2k02.adb.core.AdbOption
 import dev.n2k02.adb.core.AdbPhase
 import dev.n2k02.adb.core.AdbState
@@ -74,7 +75,7 @@ internal object AdbEngine {
     @Synchronized fun start(context: Context, explicit: Boolean = false) {
         val app = context.applicationContext
         if (explicit) AdbSettings.setStopped(app, false)
-        if (AdbSettings.stopped(app)) return
+        if (AdbSettings.stopped(app) || !AdbNetworkAccess.granted(app)) return
         val shared = SharedAdbHostAdapter.core(app)
         if (!active || ownedCore !== shared) {
             if (scope.coroutineContext[Job]?.isActive != true) {
@@ -99,15 +100,16 @@ internal object AdbEngine {
      * UID checks remain exclusively in AdbCore; this only checks Binder health.
      * Keep it alive for the service, independently from Settings visibility. */
     @Synchronized internal fun updateHelperRecovery(context: Context, enabled: Boolean) {
-        helperRecovery?.cancel()
-        helperRecovery = null
         val app = context.applicationContext
-        if (!enabled || !active || AdbSettings.stopped(app)) return
+        if (!active || AdbSettings.stopped(app)) return
+        if (helperRecovery?.isActive == true) return
         val shared = ownedCore ?: return
         helperRecovery = scope.launch {
             while (isActive && !AdbSettings.stopped(app)) {
-                delay(120_000L)
-                if (shared.state.value.connected) NativeShizukuManager.maybeRecover(app)
+                NativeShizukuManager.refresh(app)
+                if (shared.state.value.connected && AdbSettings.get(app, AdbSettings.Option.WATCHDOG))
+                    NativeShizukuManager.maybeRecover(app)
+                delay(10_000L)
             }
         }
     }

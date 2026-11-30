@@ -55,7 +55,10 @@ internal fun ResilienceCard(modifier: Modifier = Modifier) {
                     "drops, which stops Shizuku and every app using it.", shield) {
                 shield = it
                 Resilience.setShield(context, it)
-                if (it) scope.launch(Dispatchers.IO) { Resilience.onVerifiedShell(context.applicationContext) }
+                if (it) scope.launch(Dispatchers.IO) {
+                    UsbDebuggingWatch.arm(context.applicationContext)
+                    Resilience.onVerifiedShell(context.applicationContext)
+                } else UsbDebuggingWatch.cancel(context.applicationContext)
             }
             ResilienceText.pairing(keepPaired, pairing)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall,
@@ -81,8 +84,8 @@ internal object ResilienceText {
     fun pairing(keep: Boolean, last: PairingTimeout.Outcome?): String? = when (last) {
         PairingTimeout.Outcome.KEPT, PairingTimeout.Outcome.ALREADY_OFF -> if (keep) "Pairing will not expire." else null
         PairingTimeout.Outcome.GIVEN_BACK -> "Android's pairing expiry restored."
-        PairingTimeout.Outcome.NOTHING_TO_GIVE_BACK -> if (keep) null else "Android's pairing expiry is in effect."
-        PairingTimeout.Outcome.FAILED -> "Applied when ADB is next verified."
+        PairingTimeout.Outcome.NOTHING_TO_GIVE_BACK -> if (keep) null else "No previous pairing timeout was saved by LocalAdb."
+        PairingTimeout.Outcome.FAILED -> "Change not verified. Will retry when ADB reconnects."
         null -> null
     }
 }

@@ -50,7 +50,8 @@ class ShizukuResilienceTest {
         val hook = code("SharedAdbHostAdapter.kt").substringAfter("override suspend fun onVerifiedShell()")
             .substringBefore("override suspend fun onRestoreAfterRestartChanged(")
         assertTrue(hook.indexOf("NativeShizukuManager.start(app)") < hook.indexOf("Resilience.onVerifiedShell(app)"))
-        assertEquals("settings put global adb_enabled 1 && echo LOCALADB_SHIELD_UP", Resilience.SHIELD_COMMAND)
+        assertTrue(Resilience.SHIELD_COMMAND.contains("settings get global adb_enabled"))
+        assertTrue(Resilience.SHIELD_COMMAND.endsWith("&& echo LOCALADB_SHIELD_UP"))
     }
 
     private fun s(stopped: Boolean = false, bg: Boolean = true, shield: Boolean = true, secure: Boolean = true) =
@@ -69,7 +70,7 @@ class ShizukuResilienceTest {
     @Test fun watchIsArmedReArmedAndCancelledOnQuit() {
         val watch = code("Resilience.kt")
         val work = watch.substringAfter("override suspend fun doWork()").substringBefore("companion object")
-        assertTrue(work.indexOf("arm(app, ExistingWorkPolicy.APPEND_OR_REPLACE)") < work.indexOf("shouldRevive("))
+        assertTrue(work.indexOf("arm(app, ExistingWorkPolicy.APPEND_OR_REPLACE)") > work.indexOf("shouldRevive("))
         assertTrue(watch.contains("addContentUriTrigger(Settings.Global.getUriFor(Resilience.ADB_ENABLED), false)"))
         assertEquals(500L, UsbDebuggingWatch.UPDATE_DELAY.toMillis())
         assertEquals(1_000L, UsbDebuggingWatch.MAX_DELAY.toMillis())

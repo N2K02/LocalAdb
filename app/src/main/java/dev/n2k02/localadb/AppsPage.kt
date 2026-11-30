@@ -83,8 +83,8 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
     LaunchedEffect(refresh, native.serviceReady) {
         loading = true
         scanError = null
-        NativeShizukuManager.refresh(context)
         try {
+            withContext(Dispatchers.IO) { NativeShizukuManager.refresh(context) }
             val discovered = AppAccessRepository.list(context)
             apps = discovered
             // Binder readback and PackageManager lookups can block: keep them off the UI thread.

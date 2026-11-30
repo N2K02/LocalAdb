@@ -32,13 +32,13 @@ internal object Resilience {
     const val ADB_ENABLED = "adb_enabled"
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    fun keepPaired(c: Context) = prefs(c).getBoolean(KEEP_PAIRED, true)
+    fun keepPaired(c: Context) = prefs(c).getBoolean(KEEP_PAIRED, false)
     fun setKeepPaired(c: Context, on: Boolean) = prefs(c).edit().putBoolean(KEEP_PAIRED, on).apply()
-    fun shield(c: Context) = prefs(c).getBoolean(SHIELD, true)
+    fun shield(c: Context) = prefs(c).getBoolean(SHIELD, false)
     fun setShield(c: Context, on: Boolean) = prefs(c).edit().putBoolean(SHIELD, on).apply()
 
     /** Writing the 1 that is already there leaves adbd (and Shizuku) running. */
-    const val SHIELD_COMMAND = "settings put global $ADB_ENABLED 1 && echo LOCALADB_SHIELD_UP"
+    const val SHIELD_COMMAND = "settings put global $ADB_ENABLED 1 && [ \"\$(settings get global $ADB_ENABLED)\" = 1 ] && echo LOCALADB_SHIELD_UP"
 
     /** Runs on every verified shell, after Shizuku start was requested. Never throws. */
     suspend fun onVerifiedShell(context: Context) {
@@ -68,7 +68,6 @@ internal object Resilience {
 class UsbDebuggingWatch(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext
-        arm(app, ExistingWorkPolicy.APPEND_OR_REPLACE)
         val signals = Resilience.Signals(
             stopped = AdbSettings.stopped(app),
             backgroundAllowed = AdbSettings.backgroundRecoveryAllowed(app),
@@ -76,7 +75,8 @@ class UsbDebuggingWatch(context: Context, params: WorkerParameters) : CoroutineW
             maySecureSettings = app.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED,
         )
-        if (!Resilience.shouldRevive(signals)) return Result.success()
+        if (!Resilience.shouldRevive(signals) || !signals.shieldOn) return Result.success()
+        arm(app, ExistingWorkPolicy.APPEND_OR_REPLACE)
         Log.i(TAG, "USB debugging changed; checking ADB and Shizuku")
         try {
             if (Resilience.shouldRestoreShield(signals) && readUsbDebugging(app) != true)
@@ -120,6 +120,7 @@ class UsbDebuggingWatch(context: Context, params: WorkerParameters) : CoroutineW
             .build()
 
         fun arm(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
+            if (AdbSettings.stopped(context) || !Resilience.shield(context)) return
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(NAME, policy,
                 OneTimeWorkRequestBuilder<UsbDebuggingWatch>().setConstraints(constraints()).build())
         }

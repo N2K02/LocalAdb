@@ -45,6 +45,7 @@ internal object SharedAdbHostAdapter {
                 // This callback runs outside the shared connection mutex.
                 // StateFlow collection is asynchronous: publish verified UID
                 // before Shizuku and permission bootstrap check legacy status.
+                if (AdbSettings.stopped(app)) return
                 AdbEngine.publishVerified(adb)
                 NativeShizukuManager.start(app)
                 AdbPermissionBootstrap.configure(app)

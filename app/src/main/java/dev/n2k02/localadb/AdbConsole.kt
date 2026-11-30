@@ -79,7 +79,7 @@ internal object AdbConsole {
             return
         }
         synchronized(lock) {
-            if (state.value.running || current?.isActive == true) {
+            if (state.value.running || current?.isCompleted == false) {
                 state.update { it.copy(notice = "A command is already running") }
                 return
             }
@@ -122,6 +122,12 @@ internal object AdbConsole {
                         )).takeLast(AdbConsoleProtocol.MAX_ENTRIES)
                     ) }
                 }
+            }.also { job ->
+                job.invokeOnCompletion {
+                    synchronized(lock) {
+                        if (current === job) state.update { it.copy(running = false) }
+                    }
+                }
             }
         }
     }
@@ -130,9 +136,9 @@ internal object AdbConsole {
         synchronized(lock) {
             if (!state.value.running) return
             current?.cancel()
-            current = null
             AdbTransport.interruptUserShell()
-            state.update { it.copy(running = false, notice = "Command interrupted; reconnect if necessary") }
+            state.update { it.copy(notice = "Interrupting command…") }
+            if (current?.isCompleted != false) state.update { it.copy(running = false) }
         }
     }
 
@@ -144,12 +150,15 @@ internal object AdbConsole {
         }
     }
 
-    fun shutdown() {
-        interrupt()
-        synchronized(lock) {
+    suspend fun shutdown() {
+        val job = synchronized(lock) {
             current?.cancel()
-            current = null
             scope.cancel()
+            current
+        }
+        job?.join()
+        synchronized(lock) {
+            current = null
             history.clear()
             state.value = AdbConsoleState()
         }
