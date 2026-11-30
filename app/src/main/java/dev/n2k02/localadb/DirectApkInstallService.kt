@@ -4,7 +4,9 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.system.Os
 import android.util.Log
-import java.io.FileInputStream
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.TimeUnit
 
 /**
@@ -24,7 +26,7 @@ class DirectApkInstallService : IDirectApkInstallService.Stub() {
         apk: ParcelFileDescriptor?, length: Long, installerPackageName: String?,
         callback: IInstallProgressCallback?
     ): String {
-        check(Process.myUid() == Process.SHELL_UID) { "Direct install requires ADB shell UID" }
+        check(Process.myUid() == Process.SHELL_UID) { "Direct Shizuku install requires Android shell UID" }
         requireNotNull(apk) { "APK descriptor missing" }
         require(length in 1..ApkInstallPolicy.MAX_APK_BYTES) { "Invalid APK size" }
         check(Os.fstat(apk.fileDescriptor).st_size == length) { "APK size changed" }
@@ -52,9 +54,10 @@ class DirectApkInstallService : IDirectApkInstallService.Stub() {
                 id, "base.apk", "-"
             ).redirectErrorStream(true).start()
             try {
-                var written = 0L
-                val input = FileInputStream(apk.fileDescriptor)
-                process.outputStream.use { output ->
+                val output = runBounded(process) {
+                    var written = 0L
+                    ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(apk.fileDescriptor)).use { input ->
+                    process.outputStream.use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (written < length) {
                         val count = input.read(buffer, 0,
@@ -65,8 +68,9 @@ class DirectApkInstallService : IDirectApkInstallService.Stub() {
 
                     }
                     output.flush()
+                    }
+                    }
                 }
-                val output = finishCommand(process)
                 check(output.contains("Success", ignoreCase = true)) {
                     "APK transfer failed: ${output.take(300)}"
                 }
@@ -95,18 +99,54 @@ class DirectApkInstallService : IDirectApkInstallService.Stub() {
     private fun runCommand(args: List<String>): String {
         val process = ProcessBuilder(listOf("/system/bin/pm") + args)
             .redirectErrorStream(true).start()
-        return try { finishCommand(process) } finally {
+        return try { runBounded(process) { process.outputStream.close() } } finally {
             if (process.isAlive) process.destroyForcibly()
         }
     }
 
-    private fun finishCommand(process: java.lang.Process): String {
-        check(process.waitFor(180, TimeUnit.SECONDS)) { "Package manager timed out" }
-        val output = process.inputStream.bufferedReader().use { it.readText().take(4096) }
-        check(process.exitValue() == 0) {
-            "Package manager returned ${process.exitValue()}: ${output.take(400)}"
+    /** Drain output concurrently and enforce a deadline even while writing stdin. */
+    private fun runBounded(process: java.lang.Process, write: () -> Unit): String {
+        val timedOut = AtomicBoolean(false)
+        val output = ByteArrayOutputStream()
+        val reader = Thread {
+            runCatching {
+                process.inputStream.use { input ->
+                    val buffer = ByteArray(4096)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        val remaining = 4096 - output.size()
+                        if (remaining > 0) output.write(buffer, 0, minOf(count, remaining))
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        val scheduler = Executors.newSingleThreadScheduledExecutor()
+        val timeout = scheduler.schedule({
+            timedOut.set(true)
+            process.destroyForcibly()
+        }, 180, TimeUnit.SECONDS)
+        try {
+            try {
+                write()
+            } catch (failure: Exception) {
+                if (timedOut.get()) error("Package manager timed out")
+                throw failure
+            }
+            check(process.waitFor(180, TimeUnit.SECONDS) && !timedOut.get()) { "Package manager timed out" }
+            reader.join(2_000)
+            check(!reader.isAlive) { "Package manager output did not close" }
+            val text = output.toString(Charsets.UTF_8.name())
+            check(process.exitValue() == 0) {
+                "Package manager returned ${process.exitValue()}: ${text.take(400)}"
+            }
+            return text.trim()
+        } finally {
+            timeout.cancel(false)
+            scheduler.shutdownNow()
+            if (process.isAlive) process.destroyForcibly()
+            runCatching { process.inputStream.close() }
         }
-        return output.trim()
     }
 
     companion object {

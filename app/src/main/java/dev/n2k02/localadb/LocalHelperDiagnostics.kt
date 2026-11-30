@@ -12,8 +12,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
@@ -28,32 +26,14 @@ internal object LocalHelperDiagnostics {
     fun start(context: Context) {
         // A cancelled test must finish unbinding before another uses the same service tag.
         if (job?.isCompleted == false) return
-        state.value = Status(running = true, message = "Waiting for verified ADB UID 2000…")
+        state.value = Status(running = true, message = "Checking Shizuku UID 2000…")
         job = scope.launch {
             try {
-                // Never bind a Shizuku user service while local ADB is still
-                // pairing, reconnecting or advertising an unverified identity.
-                val verified = withTimeoutOrNull(30_000L) {
-                    AdbEngine.status.first { it.connected && AdbTransport.isConnected }
-                } != null
-                check(verified) { "ADB shell UID 2000 not verified within 30s" }
-                state.value = Status(running = true, message = "Checking Shizuku UID 2000…")
-                val managerReady = withTimeoutOrNull(30_000L) {
-                    while (true) {
-                        if (!AdbEngine.status.value.connected || !AdbTransport.isConnected) {
-                            error("ADB disconnected before Shizuku became ready")
-                        }
-                        if (NativeShizukuManager.state.value.serviceReady &&
-                            runCatching { Shizuku.pingBinder() && Shizuku.getUid() == 2000 }
-                                .getOrDefault(false)) break
-                        kotlinx.coroutines.delay(250L)
-                    }
-                    true
-                } == true
-                check(managerReady) { "Shizuku UID 2000 not ready within 30s" }
-                check(AdbEngine.status.value.connected && AdbTransport.isConnected) {
-                    "ADB disconnected before helper binding"
+                val managerReady = withContext(Dispatchers.IO) {
+                    NativeShizukuManager.serving(context) &&
+                        runCatching { Shizuku.pingBinder() && Shizuku.getUid() == 2000 }.getOrDefault(false)
                 }
+                check(managerReady) { "Shizuku UID 2000 is not ready" }
                 state.value = Status(running = true, message = "Connecting LocalHelper…")
                 val message = LocalHelperProbe.run(
                     UserServiceConnection(context.applicationContext), UUID.randomUUID().toString())
@@ -99,8 +79,8 @@ internal object LocalHelperDiagnostics {
         }
 
         override suspend fun connect() {
-            check(!closed && AdbEngine.status.value.connected && AdbTransport.isConnected) {
-                "Verified ADB UID 2000 connection lost"
+            check(!closed && Shizuku.pingBinder() && Shizuku.getUid() == 2000) {
+                "Verified Shizuku UID 2000 connection lost"
             }
             bindingRequested = true
             Shizuku.bindUserService(args, callback)

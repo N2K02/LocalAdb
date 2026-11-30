@@ -3,6 +3,8 @@ package dev.n2k02.localadb
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Keeps Android from forgetting LocalAdb's ADB pairing after 7 days.
@@ -37,8 +39,8 @@ internal object PairingTimeout {
         "if [ -e $RECORD ]; then v=\$(cat $RECORD); " +
             "case \"\$v\" in null) ;; ''|*[!0-9]*) v=null;; esac; " +
             "if [ \"\$(settings get global $SETTING)\" = 0 ]; then " +
-            "if [ \"\$v\" = null ]; then settings delete global $SETTING >/dev/null; " +
-            "else settings put global $SETTING \"\$v\"; fi; fi; " +
+            "if [ \"\$v\" = null ]; then settings delete global $SETTING >/dev/null || exit 1; " +
+            "else settings put global $SETTING \"\$v\" || exit 1; fi; [ \"\$(settings get global $SETTING)\" = \"\$v\" ] || exit 1; fi; " +
             "rm -f $RECORD && echo LOCALADB_PAIRING_GIVEN_BACK; " +
             "else echo LOCALADB_PAIRING_NOTHING; fi"
 
@@ -53,13 +55,15 @@ internal object PairingTimeout {
         }
     }
 
-    suspend fun apply(context: Context): Outcome {
+    private val mutex = Mutex()
+
+    suspend fun apply(context: Context): Outcome = mutex.withLock {
         val keep = Resilience.keepPaired(context)
         val outcome = parse(AdbTransport.exec(
             if (keep) keepCommand() else giveBackCommand(), 10_000).getOrNull())
         last.value = outcome
         if (outcome == Outcome.FAILED) Log.w(TAG, "could not apply the ADB authorization timeout choice")
         else Log.i(TAG, "ADB authorization timeout: $outcome")
-        return outcome
+        outcome
     }
 }

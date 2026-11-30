@@ -95,10 +95,7 @@ class ApkInstallActivity : ComponentActivity() {
                 model.appendInstallStage(intent.getStringExtra(ApkInstallForegroundService.EXTRA_STAGE).orEmpty())
                 return
             }
-            model.directInstallResult(
-                intent.getBooleanExtra(ApkInstallForegroundService.EXTRA_SUCCESS, false),
-                intent.getStringExtra(ApkInstallForegroundService.EXTRA_MESSAGE).orEmpty()
-            )
+            model.restoreDirectInstallResult()
         }
     }
 
@@ -113,8 +110,9 @@ class ApkInstallActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(installResultReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
-            registerReceiver(installResultReceiver, filter)
+            registerReceiver(installResultReceiver, filter, NativeShizukuManager.MANAGER_PERMISSION, null)
         }
+        model.restoreDirectInstallResult()
     }
 
     override fun onStop() {
@@ -552,7 +550,7 @@ class ApkInstallActivity : ComponentActivity() {
                                     modifier = Modifier.weight(0.98f),
                                     shape = MaterialTheme.shapes.extraLarge,
                                     contentPadding = PaddingValues(horizontal = 2.dp)
-                                ) { Text("Install", maxLines = 1,
+                                ) { Text("Shizuku", maxLines = 1,
                                     style = MaterialTheme.typography.labelMedium) }
                             }
                         }
@@ -562,7 +560,7 @@ class ApkInstallActivity : ComponentActivity() {
                                 horizontalArrangement = Arrangement.End
                             ) {
                                 TextButton(onClick = {
-                                    model.resetReady("Connect ADB or use Native install.")
+                                    model.resetReady("Start Shizuku or use Native install.")
                                 }) { Text("Back") }
                                 Button(onClick = ::requestUnknownSources) { Text("Settings") }
                             }

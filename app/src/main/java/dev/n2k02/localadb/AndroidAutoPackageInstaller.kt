@@ -27,6 +27,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.ensureActive
 import rikka.shizuku.Shizuku
 import java.io.FileOutputStream
 import java.util.UUID
@@ -108,6 +111,7 @@ internal object AndroidAutoPackageInstaller {
                             FileOutputStream(temp).use { output ->
                                 val buffer = ByteArray(64 * 1024)
                                 while (true) {
+                                    coroutineContext.ensureActive()
                                     val read = input.read(buffer)
                                     if (read < 0) break
                                     bytes += read
@@ -202,7 +206,7 @@ internal object AndroidAutoPackageInstaller {
             return
         }
         state.value = state.value.copy(busy = true, pending = false,
-            resultStatus = ResultStatus.INSTALLING, message = "Preparing direct ADB installation…")
+            resultStatus = ResultStatus.INSTALLING, message = "Preparing direct Shizuku installation…")
         task?.cancel()
         task = scope.launch {
             val app = activity.applicationContext
@@ -239,7 +243,7 @@ internal object AndroidAutoPackageInstaller {
                     initiatingPackage = source.initiating,
                     installingPackage = source.installing,
                     attributionStatus = verdict,
-                    message = if (changed) "Installed using ADB shell. $verdict"
+                    message = if (changed) "Installed using Shizuku shell. $verdict"
                         else "Package manager reported success; installed version could not be verified. $verdict",
                     details = DirectInstallAttribution.sourceDetails(requestedInstaller, source)
                 )
@@ -423,12 +427,23 @@ internal object AndroidAutoPackageInstaller {
     /** AIDL UserService installer based on the upstream Shizuku demo.
      * The service uses Android package install sessions under shell UID.
      */
+    private val directInstallMutex = Mutex()
+
     internal suspend fun installDirect(context: Context, file: java.io.File, onStage: (String) -> Unit = {}): String {
+        check(directInstallMutex.tryLock()) { "Another Shizuku direct installation is already running" }
+        try {
+            return installDirectLocked(context, file, onStage)
+        } finally {
+            directInstallMutex.unlock()
+        }
+    }
+
+    private suspend fun installDirectLocked(context: Context, file: java.io.File, onStage: (String) -> Unit): String {
         check(file.isFile && file.length() in 1..ApkInstallPolicy.MAX_APK_BYTES) {
             "Selected APK is missing or too large"
         }
         check(Shizuku.pingBinder() && Shizuku.getUid() == Process.SHELL_UID) {
-            "ADB shell authorization unavailable"
+            "Shizuku shell authorization unavailable"
         }
         val requestedInstaller = DirectInstallAttribution.requestedInstaller(context)
         val args = Shizuku.UserServiceArgs(ComponentName(context, DirectApkInstallService::class.java))
@@ -446,8 +461,8 @@ internal object AndroidAutoPackageInstaller {
                 attached.completeExceptionally(IllegalStateException("Direct installer disconnected"))
             }
         }
-        Shizuku.bindUserService(args, conn)
         try {
+            Shizuku.bindUserService(args, conn)
             val binder = withTimeoutOrNull(15_000) { attached.await() }
                 ?: error("Timed out connecting to the Shizuku installer. Retry the installation.")
             val installer = IDirectApkInstallService.Stub.asInterface(binder)
@@ -486,8 +501,8 @@ internal object AndroidAutoPackageInstaller {
                 attached.completeExceptionally(IllegalStateException("Helper disconnected"))
             }
         }
-        Shizuku.bindUserService(args, conn)
         try {
+            Shizuku.bindUserService(args, conn)
             val binder = withTimeoutOrNull(15_000) { attached.await() }
                 ?: error("Timed out connecting to the Shizuku installer. Retry the installation.")
             val request = Parcel.obtain()
@@ -644,6 +659,16 @@ internal object AndroidAutoPackageInstaller {
         if (archive == null && state.value.packageName == null) return
         shutdown(context)
         state.value = State(message = "Selection cancelled. Choose an APK to continue.")
+    }
+
+    suspend fun cancelForQuit() = withContext(Dispatchers.Main.immediate) {
+        task?.cancel()
+    }
+
+    suspend fun shutdownAndJoin(context: Context) = withContext(Dispatchers.Main.immediate) {
+        val pendingTask = task
+        withTimeoutOrNull(5_000L) { pendingTask?.cancelAndJoin() }
+        shutdown(context)
     }
 
     fun shutdown(context: Context) {

@@ -17,7 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -55,8 +55,9 @@ internal object NativeShizukuManager {
     private const val PROCESS_NAME = "localadb_shizuku_server"
     private val mutex = Mutex()
     private var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var launch: Job? = null
-    private var lastAttemptMs = 0L
+    @Volatile private var launch: Job? = null
+    @Volatile private var lastAttemptMs = 0L
+    @Volatile private var shuttingDown = false
 
     fun autostart(context: Context): Boolean =
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(ENABLED, true)
@@ -95,7 +96,7 @@ internal object NativeShizukuManager {
 
     /** True while LocalAdb's Shizuku server answers: an adbd restart now would kill it. */
     internal fun serving(context: Context): Boolean =
-        state.value.serviceReady && binderReady(context.applicationContext)
+        binderReady(context.applicationContext)
 
     /** A live manager binder, *not* an APK install or an optimistic shell result. */
     private fun binderReady(context: Context): Boolean = runCatching {
@@ -106,6 +107,7 @@ internal object NativeShizukuManager {
 
     /** Never overwrite the last failure with a generic "unavailable" message. */
     fun refresh(context: Context) {
+        if (shuttingDown) return
         val ready = binderReady(context)
         val stopped = manuallyStopped(context)
         state.update { old ->
@@ -135,8 +137,9 @@ internal object NativeShizukuManager {
      * ADB UID 2000 verification triggers this automatically. A deliberate Stop
      * persists through activity recreation, watchdog checks and device restart.
      */
-    fun start(context: Context, explicit: Boolean = false) {
+    @Synchronized fun start(context: Context, explicit: Boolean = false) {
         val app = context.applicationContext
+        if (shuttingDown || AdbSettings.stopped(app)) return
         // Authenticated external START is an explicit user-authorized resume.
         if (explicit) setManuallyStopped(app, false)
         if (!explicit && (!autostart(app) || manuallyStopped(app))) {
@@ -146,21 +149,31 @@ internal object NativeShizukuManager {
             }
             return
         }
-        if (!AdbEngine.status.value.connected || !AdbTransport.isConnected) {
-            state.update { it.copy(serviceReady = false, shellUid = null,
-                message = "Waiting for verified ADB shell UID 2000 before starting Shizuku…") }
-            return
-        }
-        if (launch?.isActive == true) return
-        if (state.value.serviceReady && binderReady(app)) return
+        val previous = launch
+        if (previous?.isCompleted == false && !explicit) return
         ensureScope()
-        launch = scope.launch { mutex.withLock { startLocked(app) } }
+        launch = scope.launch {
+            previous?.join()
+            mutex.withLock {
+                if (shuttingDown || AdbSettings.stopped(app) || manuallyStopped(app)) return@withLock
+                if (binderReady(app)) {
+                    refresh(app)
+                    return@withLock
+                }
+                if (!AdbEngine.status.value.connected || !AdbTransport.isConnected) {
+                    state.update { it.copy(serviceReady = false, shellUid = null,
+                        message = "Waiting for verified ADB shell UID 2000 before starting Shizuku…") }
+                    return@withLock
+                }
+                startLocked(app)
+            }
+        }
     }
 
     /** ADB watchdog checks both transport and the Shizuku binder. */
-    fun maybeRecover(context: Context) {
+    @Synchronized fun maybeRecover(context: Context) {
         val app = context.applicationContext
-        if (state.value.serviceReady && binderReady(app)) return
+        if (shuttingDown || AdbSettings.stopped(app)) return
         refresh(app)
         val sinceLastAttempt = if (lastAttemptMs == 0L) Long.MAX_VALUE
             else (SystemClock.elapsedRealtime() - lastAttemptMs).coerceAtLeast(0)
@@ -168,7 +181,7 @@ internal object NativeShizukuManager {
                 adbVerified = AdbEngine.status.value.connected && AdbTransport.isConnected,
                 autoEnabled = autostart(app),
                 manuallyStopped = manuallyStopped(app),
-                busy = launch?.isActive == true,
+                busy = launch?.isCompleted == false,
                 binderReady = state.value.serviceReady,
                 elapsedMs = sinceLastAttempt
             )) return
@@ -177,9 +190,10 @@ internal object NativeShizukuManager {
     }
 
     /** Explicit Stop disables auto-restart until the user asks to Restart. */
-    fun stop(context: Context) {
+    @Synchronized fun stop(context: Context) {
         LocalHelperDiagnostics.cancel()
         val app = context.applicationContext
+        if (shuttingDown || AdbSettings.stopped(app)) return
         setManuallyStopped(app, true)
         launch?.cancel()
         ensureScope()
@@ -187,12 +201,13 @@ internal object NativeShizukuManager {
     }
 
     /** Explicit Restart clears the sticky Stop flag and recreates the server. */
-    fun restart(context: Context) {
+    @Synchronized fun restart(context: Context) {
         LocalHelperDiagnostics.cancel()
         val app = context.applicationContext
+        if (shuttingDown || AdbSettings.stopped(app)) return
         setManuallyStopped(app, false)
         if (!AdbEngine.status.value.connected || !AdbTransport.isConnected) {
-            state.update { it.copy(message =
+            state.update { it.copy(manuallyStopped = false, message =
                 "Waiting for verified ADB shell UID 2000 before restarting Shizuku…") }
             return
         }
@@ -205,7 +220,7 @@ internal object NativeShizukuManager {
                     Log.w(TAG, "Restart aborted: the previous Shizuku Binder is still alive")
                     return@withLock
                 }
-                if (AdbEngine.status.value.connected && AdbTransport.isConnected) startLocked(app)
+                if (AdbEngine.status.value.connected && AdbTransport.isConnected && !shuttingDown && !AdbSettings.stopped(app)) startLocked(app)
                 else state.value = Status(
                     message = "Reconnect authorized ADB UID 2000 to restart Shizuku.")
             }
@@ -273,6 +288,7 @@ internal object NativeShizukuManager {
 
     /** Only one operation at a time: protected by the same coroutine Mutex. */
     private suspend fun startLocked(app: Context) {
+        if (shuttingDown || AdbSettings.stopped(app) || manuallyStopped(app)) return
         lastAttemptMs = SystemClock.elapsedRealtime()
         val dir = serverDirectory(app)
         val file = dir + "/base.apk"
@@ -458,17 +474,29 @@ internal object NativeShizukuManager {
      * Quit must stop the embedded server *before* AdbEngine closes its shell
      * connection, even if binder handoff previously failed.
      */
-    fun shutdown(context: Context) {
+    @Synchronized fun resumeAfterQuit() {
+        shuttingDown = false
+    }
+
+    suspend fun shutdown(context: Context) {
         LocalHelperDiagnostics.cancel()
-        launch?.cancel()
-        launch = null
-        // Time bounded; the regular Stop button provides fuller verification.
-        runBlocking(Dispatchers.IO) {
-            withTimeoutOrNull(2_500L) {
-                mutex.withLock { stopLocked(context.applicationContext) }
-            }
+        val previous = synchronized(this) {
+            shuttingDown = true
+            launch.also { it?.cancel(); launch = null }
         }
+        val app = context.applicationContext
+        val finished = withTimeoutOrNull(15_000L) {
+            previous?.cancelAndJoin()
+            mutex.withLock { stopLocked(app) }
+            true
+        } == true
         scope.cancel()
-        state.value = Status(message = "Stopped by Quit.")
+        val ready = binderReady(app)
+        state.value = Status(serviceReady = ready,
+            shellUid = if (ready) Process.SHELL_UID else null,
+            manuallyStopped = manuallyStopped(app),
+            message = if (ready || !finished) "Quit: Shizuku shutdown could not be confirmed."
+                else "Stopped by Quit.")
+        if (ready || !finished) Log.w(TAG, state.value.message)
     }
 }

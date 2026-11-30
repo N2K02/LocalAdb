@@ -83,8 +83,8 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
     LaunchedEffect(refresh, native.serviceReady) {
         loading = true
         scanError = null
-        NativeShizukuManager.refresh(context)
         try {
+            withContext(Dispatchers.IO) { NativeShizukuManager.refresh(context) }
             val discovered = AppAccessRepository.list(context)
             apps = discovered
             // Binder readback and PackageManager lookups can block: keep them off the UI thread.
@@ -133,7 +133,7 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        ModernStatusChip(if (adb.connected) "Ready" else "Offline",
+                        ModernStatusChip(if (adb.connected) "ADB ready" else "ADB offline",
                             if (adb.connected) DashboardTone.GOOD else DashboardTone.ERROR,
                             icon = Icons.Rounded.CheckCircle)
                         ModernStatusChip(
@@ -142,7 +142,7 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                             } else "Disconnected",
                             if (adb.connected) DashboardTone.GOOD else DashboardTone.WARN,
                             icon = null)
-                        ModernStatusChip(if (adb.connected) "UID 2000" else "No shell",
+                        ModernStatusChip(if (adb.connected) "ADB UID 2000" else "No ADB shell",
                             if (adb.connected) DashboardTone.INFO else DashboardTone.WARN,
                             icon = null)
                     }
@@ -320,9 +320,9 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                                             Text(if (app.shizukuV3) "Shizuku API V3" else "Shizuku API",
                                                 style = MaterialTheme.typography.bodyMedium)
                                             Text(when (grant) {
-                                                true -> "Authorized by the local server"
+                                                true -> "Authorized by Shizuku"
                                                 false -> "Not authorized"
-                                                null -> "Server permission unavailable"
+                                                null -> "Shizuku permission unavailable"
                                             }, style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }

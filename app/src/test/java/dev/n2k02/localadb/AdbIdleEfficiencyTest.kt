@@ -21,7 +21,9 @@ class AdbIdleEfficiencyTest {
         assertTrue(adapter.contains("AdbRecoveryWorker.schedule(app)"))
         assertTrue(adapter.contains("AdbEngine.updateHelperRecovery(app, enabled)"))
         assertTrue(engine.contains("NativeShizukuManager.maybeRecover(app)"))
-        assertTrue(engine.contains("delay(120_000L)"))
+        assertTrue(engine.contains("delay(10_000L)"))
+        assertTrue(engine.contains("NativeShizukuManager.refresh(app)"))
+        assertTrue(engine.contains("helperRecovery?.isActive == true"))
         assertTrue(engine.contains("shared.state.value.connected"))
         assertTrue(adapter.contains("AdbCoreRegistry.install(it)"))
     }

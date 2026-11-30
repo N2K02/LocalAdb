@@ -96,7 +96,7 @@ class ShizukuApprovalActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (!answered && requestUid >= 0 && requestPid > 0 && requestCode >= 0) {
+        if (!isChangingConfigurations && !answered && requestUid >= 0 && requestPid > 0 && requestCode >= 0) {
             respond(false, false)
         }
         super.onDestroy()

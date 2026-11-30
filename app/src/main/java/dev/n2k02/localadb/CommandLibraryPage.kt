@@ -72,7 +72,7 @@ internal fun CommandLibraryPage(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Back to Adb console")
+                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Back to ADB console")
                     }
                     Text("Browse shell commands",
                         style = MaterialTheme.typography.titleMedium,

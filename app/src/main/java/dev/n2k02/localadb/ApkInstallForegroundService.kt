@@ -10,6 +10,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +32,8 @@ class ApkInstallForegroundService : Service() {
         const val EXTRA_SESSION = "session"
         const val EXTRA_PACKAGE = "installed_package"
         const val EXTRA_NAME = "display_name"
+        const val EXTRA_TARGET_VERSION = "target_version"
+        const val EXTRA_BASELINE_UNKNOWN = "baseline_unknown"
         const val EXTRA_OLD_VERSION = "prior_version"
         const val EXTRA_OLD_UPDATE = "prior_update"
         const val EXTRA_SUCCESS = "success"
@@ -40,6 +43,14 @@ class ApkInstallForegroundService : Service() {
         private const val ACTIVE_ID = 21030
         private const val RESULT_ID = 21031
         private val busy = AtomicBoolean(false)
+        @Volatile private var activeSession: String? = null
+        internal data class Completed(val success: Boolean, val message: String)
+        private val results = LinkedHashMap<String, Completed>()
+        @Synchronized internal fun takeResult(session: String): Completed? = results.remove(session)
+        @Synchronized private fun rememberResult(session: String, value: Completed) {
+            results[session] = value
+            while (results.size > 32) results.remove(results.keys.first())
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -95,24 +106,39 @@ class ApkInstallForegroundService : Service() {
             .build()
     }
 
+    private fun publishResult(session: String, success: Boolean, message: String) {
+        rememberResult(session, Completed(success, message))
+        sendBroadcast(Intent(ACTION_RESULT).setPackage(packageName)
+            .putExtra(EXTRA_SESSION, session).putExtra(EXTRA_SUCCESS, success)
+            .putExtra(EXTRA_MESSAGE, message))
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action != ACTION_INSTALL) {
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
-        if (!busy.compareAndSet(false, true)) return START_NOT_STICKY
         val session = intent.getStringExtra(EXTRA_SESSION).orEmpty()
         val pkg = intent.getStringExtra(EXTRA_PACKAGE).orEmpty()
         val label = intent.getStringExtra(EXTRA_NAME).orEmpty().ifBlank { pkg }
-        if (session.isBlank() || pkg.isBlank()) {
-            busy.set(false)
-            stopSelfResult(startId)
+        if (!ApkInstallPolicy.validSession(session) || pkg.isBlank()) {
+            if (!busy.get()) stopSelfResult(startId)
             return START_NOT_STICKY
         }
+        if (!busy.compareAndSet(false, true)) {
+            if (activeSession == session) return START_NOT_STICKY
+            val message = "Another APK installation is already running. Open the APK again after it finishes."
+            ApkInstallProvider.cleanup(applicationContext, session)
+            publishResult(session, false, message)
+            return START_NOT_STICKY
+        }
+        activeSession = session
         activeInstallLabel = label
         // startForeground is called immediately, before any potentially blocking APK operations.
         appLog.append("APK notification: foreground start; " + notificationAvailability())
-        startForeground(ACTIVE_ID, notification("Installing $label", "Installing via ADB…", true))
+        startForeground(ACTIVE_ID, notification("Installing $label", "Installing via Shizuku…", true))
+        val targetVersion = intent.getLongExtra(EXTRA_TARGET_VERSION, -1L).takeIf { it >= 0 }
+        val baselineUnknown = intent.getBooleanExtra(EXTRA_BASELINE_UNKNOWN, false)
         val priorVersion = if (intent.hasExtra(EXTRA_OLD_VERSION))
             intent.getLongExtra(EXTRA_OLD_VERSION, -1L) else null
         val priorUpdate = if (intent.hasExtra(EXTRA_OLD_UPDATE))
@@ -120,18 +146,19 @@ class ApkInstallForegroundService : Service() {
         scope.launch {
             var ok = false
             var message = ""
-            val installer = DirectInstallAttribution.requestedInstaller(applicationContext)
+            var installer: String? = null
             try {
+                installer = withContext(Dispatchers.IO) { DirectInstallAttribution.requestedInstaller(applicationContext) }
                 val result = withContext(Dispatchers.IO) {
                     val file = ApkInstallProvider.file(applicationContext, session)
                     reportStage(session, "Validating APK compatibility and signature")
                     AndroidAutoPackageInstaller.validateInstallCompatibility(applicationContext, file)
-                    reportStage(session, "Connecting privileged ADB package manager")
+                    reportStage(session, "Connecting to Shizuku shell installer")
                     AndroidAutoPackageInstaller.installDirect(applicationContext, file) { step ->
                         reportStage(session, step)
                     }
                 }
-                reportStage(session, "ADB package manager returned: $result")
+                reportStage(session, "Shizuku shell installer returned: $result")
                 check(result == "Success") { "Package manager: $result" }
                 reportStage(session, "Verifying installed package version")
                 val installed = withContext(Dispatchers.IO) {
@@ -140,13 +167,16 @@ class ApkInstallForegroundService : Service() {
                         @Suppress("DEPRECATION")
                         current.versionCode.toLong()
                     }
-                    ApkInstallPolicy.installedChanged(
-                        priorVersion, priorUpdate, code, current.lastUpdateTime
+                    !baselineUnknown && ApkInstallPolicy.verifiedTarget(
+                        priorVersion, priorUpdate, code, current.lastUpdateTime, targetVersion
                     )
                 }
                 ok = installed
                 message = if (installed) "$label installed successfully"
-                    else "ADB reported success but installation could not be verified"
+                    else "Shizuku shell installer reported success but installation could not be verified"
+            } catch (cancelled: CancellationException) {
+                message = "Installation interrupted; check the installed version before retrying."
+                throw cancelled
             } catch (failure: Exception) {
                 message = "Installation failed: ${failure.message ?: failure.javaClass.simpleName}"
                 Log.w("LocalAdbApkInstall", "Background install failed", failure)
@@ -164,10 +194,7 @@ class ApkInstallForegroundService : Service() {
                     ApkInstallProvider.cleanup(applicationContext, session)
                 }
                 // Explicit, package-scoped broadcast for an installer screen still in view.
-                sendBroadcast(Intent(ACTION_RESULT).setPackage(packageName)
-                    .putExtra(EXTRA_SESSION, session)
-                    .putExtra(EXTRA_SUCCESS, ok)
-                    .putExtra(EXTRA_MESSAGE, completedMessage))
+                publishResult(session, ok, completedMessage)
                 appLog.append("APK notification: completion; " + notificationAvailability())
                 runCatching { notifications.notify(
                     RESULT_ID, notification(
@@ -176,6 +203,7 @@ class ApkInstallForegroundService : Service() {
                     )
                 ) }.onFailure { Log.w("LocalAdbApkInstall", "Result notification unavailable", it) }
                 stopForeground(STOP_FOREGROUND_REMOVE)
+                activeSession = null
                 busy.set(false)
                 stopSelf()
             }
@@ -185,7 +213,7 @@ class ApkInstallForegroundService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
-        busy.set(false)
+        // The active coroutine releases the busy flag after its cleanup finishes.
         super.onDestroy()
     }
 }

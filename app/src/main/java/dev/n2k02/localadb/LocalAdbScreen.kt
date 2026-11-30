@@ -47,7 +47,7 @@ private fun iconFor(page: Page): ImageVector = when (page) {
 private fun titleFor(page: Page): String = when (page) {
     Page.HOME -> "Home"
     Page.APPS -> "Apps"
-    Page.ADB -> "Adb"
+    Page.ADB -> "ADB console"
     Page.COMMAND_LIBRARY -> "Commands"
     Page.SETTINGS -> "Settings"
     Page.ADB_CONNECTION -> "ADB connection"
@@ -139,7 +139,7 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
                     selected = page == Page.ADB || page == Page.COMMAND_LIBRARY,
                     onClick = { selectMainTab(Page.ADB) },
                     icon = { Icon(Icons.Rounded.Terminal, contentDescription = "ADB shell") },
-                    label = { Text("Adb") })
+                    label = { Text("ADB") })
                 NavigationBarItem(
                     selected = page in listOf(Page.SETTINGS, Page.ADB_CONNECTION, Page.UPDATES),
                     onClick = { selectMainTab(Page.SETTINGS) },
@@ -243,8 +243,8 @@ private fun HomePage(modifier: Modifier) {
                 ModernSectionHeader(
                     title = "ADB connection", icon = Icons.Rounded.Wifi,
                     tone = DashboardTone.INFO,
-                    subtitle = if (connection.connected) "Authorized shell · UID 2000"
-                    else "Waiting for an authorized Android shell",
+                    subtitle = if (connection.connected) "Authorized ADB shell · UID 2000"
+                    else "Waiting for an authorized ADB shell",
                     status = if (connection.connected) "Ready" else "Offline",
                     statusTone = if (connection.connected) DashboardTone.GOOD
                     else DashboardTone.ERROR,
@@ -281,14 +281,14 @@ private fun HomePage(modifier: Modifier) {
         ModernPanel(Modifier.fillMaxWidth(), DashboardTone.INFO, compact = true) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 ModernSectionHeader(
-                    title = "ADB manager", icon = Icons.Rounded.Security,
+                    title = "Shizuku server", icon = Icons.Rounded.Security,
                     tone = DashboardTone.INFO,
-                    subtitle = if (shizuku.serviceReady) "Embedded ADB server · UID 2000"
+                    subtitle = if (shizuku.serviceReady) "Embedded Shizuku server · UID 2000"
                         else shizuku.message,
                     status = when {
-                        shizuku.serviceReady -> "Ready"
-                        shizuku.starting -> "Starting"
                         shizuku.stopping -> "Stopping"
+                        shizuku.starting -> "Starting"
+                        shizuku.serviceReady -> "Ready"
                         shizuku.manuallyStopped -> "Stopped"
                         else -> "Offline"
                     },
@@ -307,7 +307,7 @@ private fun HomePage(modifier: Modifier) {
                     Text(if (shizukuExpanded) "Collapse" else "Expand",
                         style = MaterialTheme.typography.labelMedium)
                     Icon(if (shizukuExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (shizukuExpanded) "Collapse ADB manager" else "Expand ADB manager")
+                        contentDescription = if (shizukuExpanded) "Collapse Shizuku server" else "Expand Shizuku server")
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     HomeMetric("Binder", if (shizuku.serviceReady) "Active" else "Offline",
@@ -318,7 +318,7 @@ private fun HomePage(modifier: Modifier) {
                         if (shizuku.serviceReady) DashboardTone.GOOD else DashboardTone.NEUTRAL)
                     HomeMetric("Clients", appCounts?.first?.toString() ?: "—",
                         Icons.Rounded.Apps, Modifier.weight(1f))
-                    HomeMetric("Grants", appCounts?.second?.toString() ?: "—",
+                    HomeMetric("ADB grants", appCounts?.second?.toString() ?: "—",
                         Icons.Rounded.Key, Modifier.weight(1f))
                 }
                 if (shizukuExpanded) {
@@ -365,16 +365,16 @@ private fun HomePage(modifier: Modifier) {
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 if (!shizuku.serviceReady || shizuku.manuallyStopped) Text(
-                    if (shizuku.manuallyStopped) "Automatic startup paused until Restart."
-                    else "Automatically starts when ADB verifies shell UID 2000.",
+                    if (shizuku.manuallyStopped) "Shizuku auto-start paused until Restart."
+                    else "Shizuku starts automatically after ADB verifies shell UID 2000.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Start / Stop intents", style = MaterialTheme.typography.titleSmall)
-                        Text("Allow automation apps to control embedded ADB using a secret token.",
+                        Text("Shizuku start / stop intents", style = MaterialTheme.typography.titleSmall)
+                        Text("Allow automation apps to control the Shizuku server using a secret token.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -411,7 +411,7 @@ private fun HomePage(modifier: Modifier) {
                         Text(if (intentInstructionsExpanded) "Hide instructions" else "Instructions")
                     }
                     if (intentInstructionsExpanded) {
-                        Text("1. Enable Start / Stop intents.\n" +
+                        Text("1. Enable Shizuku start / stop intents.\n" +
                             "2. Copy the token and keep it private.\n" +
                             "3. Run a command from ADB or configure an automation app to send " +
                             "the same broadcast action and string extra auth.\n" +
@@ -423,7 +423,7 @@ private fun HomePage(modifier: Modifier) {
                         val stopCommand = "adb shell am broadcast -a " +
                             ShizukuIntentAccess.ACTION_STOP + " -p " +
                             context.packageName + " --es auth " + token
-                        Text("Start ADB", style = MaterialTheme.typography.labelLarge)
+                        Text("Start Shizuku", style = MaterialTheme.typography.labelLarge)
                         SelectionContainer {
                             Text(startCommand, style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace)
@@ -431,7 +431,7 @@ private fun HomePage(modifier: Modifier) {
                         OutlinedButton(onClick = {
                             clipboard.setText(AnnotatedString(startCommand))
                         }) { Text("Copy start command") }
-                        Text("Stop ADB", style = MaterialTheme.typography.labelLarge)
+                        Text("Stop Shizuku", style = MaterialTheme.typography.labelLarge)
                         SelectionContainer {
                             Text(stopCommand, style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace)
@@ -447,8 +447,8 @@ private fun HomePage(modifier: Modifier) {
                 }
                 if (shizuku.diagnostics.isNotBlank()) {
                     TextButton(onClick = { showDiagnostics = !showDiagnostics }) {
-                        Text(if (showDiagnostics) "Hide server diagnostics"
-                        else "Show server diagnostics")
+                        Text(if (showDiagnostics) "Hide Shizuku diagnostics"
+                        else "Show Shizuku diagnostics")
                     }
                     if (showDiagnostics) {
                         SelectionContainer {

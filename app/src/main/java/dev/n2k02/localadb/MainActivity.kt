@@ -1,6 +1,7 @@
 package dev.n2k02.localadb
 
 import android.os.Bundle
+import android.content.Intent
 import dev.n2k02.adb.core.AdbNetworkAccess
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
@@ -22,6 +23,7 @@ class MainActivity : ComponentActivity() {
     private val requestLocalNetwork = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+        if (quitting) return@registerForActivityResult
         if (granted) {
             AdbEngine.start(applicationContext, explicit = freshLaunch)
         } else {
@@ -60,7 +62,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         LiveUpdater.init(applicationContext)
         freshLaunch = savedInstanceState == null
-        if (freshLaunch) AdbSettings.markForegroundOpened(applicationContext)
+        if (freshLaunch) {
+            NativeShizukuManager.resumeAfterQuit()
+            AdbSettings.markForegroundOpened(applicationContext)
+        }
         startAdbWhenPermitted()
         enableEdgeToEdge()
         setContent { N2K02Theme { LocalAdbScreen(onQuit = ::quit) } }
@@ -71,7 +76,10 @@ class MainActivity : ComponentActivity() {
         LiveUpdater.onResume(this)
         // Handles permission approval from Android App Info without requiring
         // a manual Retry button. start() is idempotent.
-        if (canUseLocalNetwork()) AdbEngine.start(applicationContext)
+        if (!quitting) {
+            if (canUseLocalNetwork()) AdbEngine.start(applicationContext)
+            lifecycleScope.launch(Dispatchers.IO) { NativeShizukuManager.refresh(applicationContext) }
+        }
     }
     override fun onPause() {
         AndroidAutoPackageInstaller.onPause()
@@ -88,12 +96,18 @@ class MainActivity : ComponentActivity() {
             // subsystem must not prevent the remaining cleanup or task removal.
             try {
                 withContext(NonCancellable + Dispatchers.IO) {
+                    AdbSettings.setStopped(applicationContext, true)
+                    runCatching { stopService(Intent(applicationContext, ApkInstallForegroundService::class.java)) }
                     try {
                         AdbConsole.shutdown()
                     } finally {
                         try {
-                            runCatching { AndroidAutoPackageInstaller.shutdown(applicationContext) }
-                            NativeShizukuManager.shutdown(applicationContext)
+                            runCatching { AndroidAutoPackageInstaller.cancelForQuit() }
+                            try {
+                                NativeShizukuManager.shutdown(applicationContext)
+                            } finally {
+                                runCatching { AndroidAutoPackageInstaller.shutdownAndJoin(applicationContext) }
+                            }
                         } finally {
                             try {
                                 AdbEngine.shutdown(applicationContext)

@@ -15,7 +15,11 @@ class AdbPolicyTest {
             java.io.File("../app/src/main/java/dev/n2k02/localadb/MainActivity.kt"))
             .first { it.isFile }.readText()
         assertTrue(activity.contains("freshLaunch = savedInstanceState == null"))
-        assertTrue(activity.contains("if (freshLaunch) AdbSettings.markForegroundOpened(applicationContext)"))
+        val freshLaunchBlock = activity.substringAfter("freshLaunch = savedInstanceState == null")
+            .substringBefore("startAdbWhenPermitted()")
+        assertTrue(Regex("""if\s*\(freshLaunch\)\s*\{[^}]*AdbSettings\.markForegroundOpened\(applicationContext\)[^}]*\}""")
+            .containsMatchIn(freshLaunchBlock))
+        assertTrue(freshLaunchBlock.indexOf("NativeShizukuManager.resumeAfterQuit()") >= 0)
         assertTrue(activity.contains("explicit = freshLaunch"))
     }
 

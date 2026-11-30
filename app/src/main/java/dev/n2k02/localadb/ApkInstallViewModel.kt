@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -75,6 +76,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
                             FileOutputStream(partial).use { out ->
                                 val buffer = ByteArray(64 * 1024)
                                 while (true) {
+                                    coroutineContext.ensureActive()
                                     val n = stream.read(buffer)
                                     if (n == -1) break
                                     count += n
@@ -136,33 +138,39 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             info.versionCode.toLong()
         }
 
-    /** Primary Install button: perform a real ADB-shell package installation,
+    /** Primary Shizuku button: perform a Shizuku-backed shell package installation,
      * without opening the system installer. No automatic privileged fallback.
      */
     fun installWithAdb() {
         if (state.value.phase != ApkInstallUiState.Phase.READY) return
-        val ready = NativeShizukuManager.state.value.serviceReady && runCatching {
-            Shizuku.pingBinder() && Shizuku.getUid() == Process.SHELL_UID
-        }.getOrDefault(false)
-        if (!ready) {
-            resetReady("ADB is not connected. Connect LocalADB or choose Native install.", error = true)
-            appLog.append("APK installer: ADB shell not ready")
-            return
-        }
         installing()
+        viewModelScope.launch {
+        val ready = withContext(Dispatchers.IO) {
+            NativeShizukuManager.serving(app) && runCatching {
+                Shizuku.pingBinder() && Shizuku.getUid() == Process.SHELL_UID
+            }.getOrDefault(false)
+        }
+        if (!ready) {
+            resetReady("Shizuku is not ready. Start the Shizuku server or choose Native install.", error = true)
+            appLog.append("APK installer: Shizuku shell not ready")
+            return@launch
+        }
         val request = Intent(app, ApkInstallForegroundService::class.java).apply {
             action = ApkInstallForegroundService.ACTION_INSTALL
             putExtra(ApkInstallForegroundService.EXTRA_SESSION, session)
             putExtra(ApkInstallForegroundService.EXTRA_PACKAGE, state.value.packageName)
             putExtra(ApkInstallForegroundService.EXTRA_NAME, state.value.name)
+            state.value.targetVersionCode?.let { putExtra(ApkInstallForegroundService.EXTRA_TARGET_VERSION, it) }
+            putExtra(ApkInstallForegroundService.EXTRA_BASELINE_UNKNOWN, state.value.installedVersionUnknown)
             priorVersion?.let { putExtra(ApkInstallForegroundService.EXTRA_OLD_VERSION, it) }
             priorUpdate?.let { putExtra(ApkInstallForegroundService.EXTRA_OLD_UPDATE, it) }
         }
         try {
             app.startForegroundService(request)
-            appLog.append("APK installer: foreground ADB install started")
+            appLog.append("APK installer: foreground Shizuku install started")
         } catch (failure: Exception) {
             resetReady("Could not start background installer: ${failure.message}", error = true)
+        }
         }
     }
 
@@ -176,6 +184,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
 
     /** Foreground service owns installation and staged APK cleanup after start. */
     fun directInstallResult(success: Boolean, message: String) {
+        ApkInstallForegroundService.takeResult(session)
         if (state.value.phase != ApkInstallUiState.Phase.INSTALLING) return
         state.value = state.value.copy(
             phase = ApkInstallUiState.Phase.RESULT,
@@ -194,7 +203,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             state.value.phase != ApkInstallUiState.Phase.PERMISSION) return
         state.value = state.value.copy(phase = ApkInstallUiState.Phase.INSTALLING,
             message = "", isError = false, outcome = ApkInstallUiState.Outcome.NONE,
-            activitySteps = listOf(timedStep(if (native) "Opening Android package installer" else "Starting ADB installation service")))
+            activitySteps = listOf(timedStep(if (native) "Opening Android package installer" else "Starting Shizuku installation service")))
     }
 
     fun permissionRequired() {
@@ -208,13 +217,17 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             outcome = if (error) ApkInstallUiState.Outcome.FAILED else ApkInstallUiState.Outcome.NONE)
     }
 
+    fun restoreDirectInstallResult() {
+        ApkInstallForegroundService.takeResult(session)?.let { directInstallResult(it.success, it.message) }
+    }
+
     fun installed(): Boolean {
         val pkg = state.value.packageName
         if (pkg.isBlank()) return false
         val current = runCatching { app.packageManager.getPackageInfo(pkg, 0) }.getOrNull()
             ?: return false
-        return ApkInstallPolicy.installedChanged(priorVersion, priorUpdate,
-            versionCode(current), current.lastUpdateTime)
+        return !state.value.installedVersionUnknown && ApkInstallPolicy.verifiedTarget(priorVersion, priorUpdate,
+            versionCode(current), current.lastUpdateTime, state.value.targetVersionCode)
     }
 
     fun complete(resultSuccess: Boolean, cancelled: Boolean, requestedInstaller: String? = null) {
