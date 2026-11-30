@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -75,6 +76,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
                             FileOutputStream(partial).use { out ->
                                 val buffer = ByteArray(64 * 1024)
                                 while (true) {
+                                    coroutineContext.ensureActive()
                                     val n = stream.read(buffer)
                                     if (n == -1) break
                                     count += n
@@ -155,6 +157,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             putExtra(ApkInstallForegroundService.EXTRA_SESSION, session)
             putExtra(ApkInstallForegroundService.EXTRA_PACKAGE, state.value.packageName)
             putExtra(ApkInstallForegroundService.EXTRA_NAME, state.value.name)
+            state.value.targetVersionCode?.let { putExtra(ApkInstallForegroundService.EXTRA_TARGET_VERSION, it) }
             priorVersion?.let { putExtra(ApkInstallForegroundService.EXTRA_OLD_VERSION, it) }
             priorUpdate?.let { putExtra(ApkInstallForegroundService.EXTRA_OLD_UPDATE, it) }
         }
@@ -176,6 +179,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
 
     /** Foreground service owns installation and staged APK cleanup after start. */
     fun directInstallResult(success: Boolean, message: String) {
+        ApkInstallForegroundService.takeResult(session)
         if (state.value.phase != ApkInstallUiState.Phase.INSTALLING) return
         state.value = state.value.copy(
             phase = ApkInstallUiState.Phase.RESULT,
@@ -194,7 +198,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             state.value.phase != ApkInstallUiState.Phase.PERMISSION) return
         state.value = state.value.copy(phase = ApkInstallUiState.Phase.INSTALLING,
             message = "", isError = false, outcome = ApkInstallUiState.Outcome.NONE,
-            activitySteps = listOf(timedStep(if (native) "Opening Android package installer" else "Starting ADB installation service")))
+            activitySteps = listOf(timedStep(if (native) "Opening Android package installer" else "Starting Shizuku installation service")))
     }
 
     fun permissionRequired() {
@@ -208,13 +212,17 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             outcome = if (error) ApkInstallUiState.Outcome.FAILED else ApkInstallUiState.Outcome.NONE)
     }
 
+    fun restoreDirectInstallResult() {
+        ApkInstallForegroundService.takeResult(session)?.let { directInstallResult(it.success, it.message) }
+    }
+
     fun installed(): Boolean {
         val pkg = state.value.packageName
         if (pkg.isBlank()) return false
         val current = runCatching { app.packageManager.getPackageInfo(pkg, 0) }.getOrNull()
             ?: return false
-        return ApkInstallPolicy.installedChanged(priorVersion, priorUpdate,
-            versionCode(current), current.lastUpdateTime)
+        return !state.value.installedVersionUnknown && ApkInstallPolicy.verifiedTarget(priorVersion, priorUpdate,
+            versionCode(current), current.lastUpdateTime, state.value.targetVersionCode)
     }
 
     fun complete(resultSuccess: Boolean, cancelled: Boolean, requestedInstaller: String? = null) {

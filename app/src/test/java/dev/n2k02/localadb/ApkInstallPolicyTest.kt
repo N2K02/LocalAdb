@@ -40,10 +40,18 @@ class ApkInstallPolicyTest {
     }
 
     @Test fun resultsRespectCancellationAndVerifiedChange() {
-        assertEquals("Installation completed", ApkInstallPolicy.result(true, false, false))
-        assertEquals("Installation completed", ApkInstallPolicy.result(false, true, false))
+        assertEquals("Installation reported success; version not verified", ApkInstallPolicy.result(true, false, false))
+        assertEquals("Installation was not confirmed", ApkInstallPolicy.result(false, true, false))
         assertEquals("Installation cancelled", ApkInstallPolicy.result(false, false, true))
         assertEquals("Installation was not confirmed",
             ApkInstallPolicy.result(false, false, false))
+    }
+    @Test fun exactVersionAndChangedReadbackRequired() {
+        assertTrue(ApkInstallPolicy.verifiedTarget(1, 100, 2, 200, 2))
+        assertTrue(ApkInstallPolicy.verifiedTarget(2, 100, 2, 200, 2))
+        assertFalse(ApkInstallPolicy.verifiedTarget(1, 100, 3, 200, 2))
+        assertFalse(ApkInstallPolicy.verifiedTarget(2, 100, 2, 100, 2))
+        assertFalse(ApkInstallPolicy.verifiedTarget(null, null, 2, 200, null))
+        assertEquals("Installation cancelled", ApkInstallPolicy.result(true, true, true))
     }
 }

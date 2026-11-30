@@ -156,7 +156,7 @@ internal object AdbConsole {
             scope.cancel()
             current
         }
-        job?.join()
+        kotlinx.coroutines.withTimeoutOrNull(5_000L) { job?.join() }
         synchronized(lock) {
             current = null
             history.clear()

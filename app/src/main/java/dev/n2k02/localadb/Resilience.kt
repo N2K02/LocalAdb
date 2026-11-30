@@ -79,8 +79,10 @@ class UsbDebuggingWatch(context: Context, params: WorkerParameters) : CoroutineW
         arm(app, ExistingWorkPolicy.APPEND_OR_REPLACE)
         Log.i(TAG, "USB debugging changed; checking ADB and Shizuku")
         try {
-            if (Resilience.shouldRestoreShield(signals) && readUsbDebugging(app) != true)
-                Settings.Global.putInt(app.contentResolver, Resilience.ADB_ENABLED, 1)
+            if (Resilience.shouldRestoreShield(signals) && readUsbDebugging(app) != true) {
+                val changed = Settings.Global.putInt(app.contentResolver, Resilience.ADB_ENABLED, 1)
+                if (!changed || readUsbDebugging(app) != true) Log.w(TAG, "USB debugging restore not verified")
+            }
             AdbEngine.start(app)
             val adb = SharedAdbHostAdapter.core(app)
             if (AdbdRestartGuard.mayRetry(adb.state.value.connected, NativeShizukuManager.serving(app)) &&

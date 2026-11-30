@@ -95,10 +95,7 @@ class ApkInstallActivity : ComponentActivity() {
                 model.appendInstallStage(intent.getStringExtra(ApkInstallForegroundService.EXTRA_STAGE).orEmpty())
                 return
             }
-            model.directInstallResult(
-                intent.getBooleanExtra(ApkInstallForegroundService.EXTRA_SUCCESS, false),
-                intent.getStringExtra(ApkInstallForegroundService.EXTRA_MESSAGE).orEmpty()
-            )
+            model.restoreDirectInstallResult()
         }
     }
 
@@ -113,8 +110,9 @@ class ApkInstallActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(installResultReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
-            registerReceiver(installResultReceiver, filter)
+            registerReceiver(installResultReceiver, filter, NativeShizukuManager.MANAGER_PERMISSION, null)
         }
+        model.restoreDirectInstallResult()
     }
 
     override fun onStop() {

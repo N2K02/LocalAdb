@@ -21,10 +21,16 @@ internal object ApkInstallPolicy {
             previousVersion != currentVersion || previousUpdate != currentUpdate
     }
 
+    fun verifiedTarget(previousVersion: Long?, previousUpdate: Long?,
+        currentVersion: Long?, currentUpdate: Long?, targetVersion: Long?): Boolean =
+        targetVersion != null && currentVersion == targetVersion &&
+            installedChanged(previousVersion, previousUpdate, currentVersion, currentUpdate)
+
     fun result(successResult: Boolean, changed: Boolean, cancelled: Boolean): String =
         when {
-            successResult || changed -> "Installation completed"
             cancelled -> "Installation cancelled"
+            successResult && changed -> "Installation completed"
+            successResult -> "Installation reported success; version not verified"
             else -> "Installation was not confirmed"
         }
 }

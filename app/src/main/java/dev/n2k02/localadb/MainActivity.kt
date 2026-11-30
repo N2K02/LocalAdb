@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
     private val requestLocalNetwork = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+        if (quitting) return@registerForActivityResult
         if (granted) {
             AdbEngine.start(applicationContext, explicit = freshLaunch)
         } else {
@@ -98,7 +99,7 @@ class MainActivity : ComponentActivity() {
                         AdbConsole.shutdown()
                     } finally {
                         try {
-                            runCatching { AndroidAutoPackageInstaller.shutdown(applicationContext) }
+                            runCatching { AndroidAutoPackageInstaller.shutdownAndJoin(applicationContext) }
                             NativeShizukuManager.shutdown(applicationContext)
                         } finally {
                             try {

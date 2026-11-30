@@ -286,9 +286,9 @@ private fun HomePage(modifier: Modifier) {
                     subtitle = if (shizuku.serviceReady) "Embedded Shizuku server · UID 2000"
                         else shizuku.message,
                     status = when {
-                        shizuku.serviceReady -> "Ready"
-                        shizuku.starting -> "Starting"
                         shizuku.stopping -> "Stopping"
+                        shizuku.starting -> "Starting"
+                        shizuku.serviceReady -> "Ready"
                         shizuku.manuallyStopped -> "Stopped"
                         else -> "Offline"
                     },

@@ -107,6 +107,7 @@ internal object NativeShizukuManager {
 
     /** Never overwrite the last failure with a generic "unavailable" message. */
     fun refresh(context: Context) {
+        if (shuttingDown) return
         val ready = binderReady(context)
         val stopped = manuallyStopped(context)
         state.update { old ->
