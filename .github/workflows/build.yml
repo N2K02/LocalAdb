@@ -28,7 +28,7 @@ env:
 jobs:
   build:
     # Release-signing secrets are never exposed to PRs from forks.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' && !startsWith(github.event.pull_request.head.ref, 'dependabot/'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -226,6 +226,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish signed APK to LocalAdb Releases
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.ref != 'ci/dependabot-validation-2026-12-01'
         # Private releases are visible to repository collaborators only.
         env:
           GH_TOKEN: ${{ github.token }}

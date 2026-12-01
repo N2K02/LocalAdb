@@ -1,0 +1,50 @@
+name: Validate Android pull request
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Read the pinned Gradle version
+        id: gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -nE 's#^distributionUrl=.*gradle-([0-9]+[.][0-9]+[.][0-9]+)-bin[.]zip$#\1#p' gradle/wrapper/gradle-wrapper.properties)
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: ${{ steps.gradle.outputs.version }}
+          cache-read-only: true
+      - name: Install Android SDK 37.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" --channel=3 "platforms;android-37.2" "build-tools;36.0.0"
+      - name: Compile and test without release signing or publishing
+        env:
+          N2K02_PACKAGES_TOKEN: ${{ secrets.N2K02_PACKAGES_TOKEN || github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon testDebugUnitTest lintDebug assembleDebug
+          test -s app/build/outputs/apk/debug/app-debug.apk
