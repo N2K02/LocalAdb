@@ -43,7 +43,13 @@ def server():
 
 
 def run(command):
-    ui.tap(ui.wait_for("ADB shell command"))
+    clear = ui.find("Clear command")
+    if clear is not None:
+        ui.tap(clear)
+    field = ui.wait_for("ADB shell command")
+    if field is None:
+        fail("the command field was not found")
+    ui.tap(field)
     ui.adb("shell", "input", "text", command.replace(" ", "%s"))
     time.sleep(1)
     ui.tap(ui.wait_for("Execute command"))
@@ -74,8 +80,7 @@ for _ in range(6):
     row = ui.find("Shizuku start / stop intents")
     if row is not None:
         break
-    ui.adb("shell", "input", "swipe", "540", "1700", "540", "900")
-    time.sleep(1)
+    ui.scroll()
 if row is None:
     fail("the automation switch was not found")
 switch = next((n for n in ui.nodes() if n.get("checkable") == "true"), None)
@@ -87,8 +92,7 @@ for _ in range(6):
     token = next((t for t in labels() if re.fullmatch(r"[0-9a-f]{64}", t)), None)
     if token:
         break
-    ui.adb("shell", "input", "swipe", "540", "1700", "540", "1100")
-    time.sleep(1)
+    ui.scroll()
 if not token:
     fail("the automation token was not shown")
 
