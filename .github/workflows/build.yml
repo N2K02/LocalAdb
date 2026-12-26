@@ -217,6 +217,44 @@ jobs:
           rm -rf "$K"
           "$BT/apksigner" verify --print-certs "$APK_NAME.apk" | grep -E "Signer.*(DN|SHA-256 digest)"
 
+      - name: Enable KVM for the release startup test
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The pull request's own APK is a debug build, so R8 problems would first show in the stable
+      # release. A throwaway key is enough to start the minified build on an emulator.
+      - name: Prepare the minified release for the emulator
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -1)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/smoke.jks" -storepass throwaway -keypass throwaway \
+            -alias smoke -keyalg RSA -keysize 2048 -validity 1 -dname CN=smoke
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/smoke.jks" --ks-pass pass:throwaway \
+            --out smoke-release.apk app/build/outputs/apk/release/app-release-unsigned.apk
+
+      - name: Start the minified release and walk through its pages
+        uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 20
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/verify_release_startup.sh
+
+      - name: Keep the page screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-tour
+          retention-days: 7
+          path: ui-tour/
+          if-no-files-found: ignore
+
       # Preserve the signed APK even if optional public distribution is unavailable.
       - name: Upload signed APK (workflow artifact)
         uses: actions/upload-artifact@v7

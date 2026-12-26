@@ -59,6 +59,12 @@ class PublicReleaseContract(unittest.TestCase):
         self.assertIn("testDebugUnitTest", verify)
         self.assertIn("assembleDebug", verify)
 
+    def test_the_minified_release_is_started_before_anything_is_published(self):
+        build = (ROOT / '.github/workflows/build.yml').read_text()
+        self.assertIn('script: bash scripts/verify_release_startup.sh', build)
+        self.assertLess(build.index('scripts/verify_release_startup.sh'), build.index('Publish '))
+        self.assertIn('ui_tour.py', (ROOT / 'scripts/verify_release_startup.sh').read_text())
+
     def test_both_channels_keep_real_version_metadata(self):
         workflows = [p.read_text() for p in (ROOT / '.github/workflows').glob('*.yml')]
         publishers = [t for t in workflows if '--notes-file release-notes.md' in t or 'body_path: release-notes.md' in t]
