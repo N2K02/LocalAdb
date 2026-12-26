@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -160,7 +161,8 @@ internal fun AdbConsolePage(
         expandedEntry = console.entries.lastOrNull()
         if (console.entries.isNotEmpty()) selectContentTab(0)
     }
-    val completions = remember(input.text, input.selection, completionIndex,
+    var smartChoices by remember { mutableStateOf(SmartChoices.load(context)) }
+    val completions = remember(input.text, input.selection, completionIndex, smartChoices,
         console.history, console.bookmarks, console.running, searchOpen,
         suppressSuggestionsFor) {
         if (console.running || searchOpen || !input.selection.collapsed ||
@@ -171,7 +173,10 @@ internal fun AdbConsolePage(
             index = completionIndex,
             history = console.history,
             bookmarks = console.bookmarks,
-        )
+        ).ifEmpty {
+            AdbCommandCompletion.smartSuggestions(input.text, input.selection.end,
+                completionIndex, smartChoices)
+        }
     }
     val filtered = remember(console.entries, search) {
         if (search.isBlank()) console.entries
@@ -188,6 +193,14 @@ internal fun AdbConsolePage(
     }
 
     LaunchedEffect(Unit) { AdbConsole.loadBookmarks(context) }
+    LaunchedEffect(console.notice, console.running) {
+        val shown = console.notice
+        if (shown != null && !console.running) {
+            kotlinx.coroutines.delay(4_000)
+            AdbConsole.dismissNotice(shown)
+        }
+    }
+    val alreadySaved = AdbBookmarks.contains(console.bookmarks, input.text)
     LaunchedEffect(console.entries.lastOrNull(), search) {
         // Newest is index 0; reset scroll on a new output or search.
         if (filtered.isNotEmpty()) list.scrollToItem(0)
@@ -214,6 +227,11 @@ internal fun AdbConsolePage(
         val applied = AdbCommandCompletion.apply(input.text, candidate) ?: return
         onInputChange(TextFieldValue(applied.text, selection = TextRange(applied.cursor)))
         suppressSuggestionsFor = null
+        if (candidate.kind == CompletionKind.SMART) {
+            SmartChoices.remember(context, candidate.detail)
+            smartChoices = SmartChoices.load(context)
+            suppressSuggestionsFor = applied.text
+        }
     }
 
     Column(
@@ -344,8 +362,8 @@ internal fun AdbConsolePage(
                     }
                     IconButton(onClick = { confirmBookmark = true },
                         enabled = input.text.isNotBlank(), modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Rounded.BookmarkAdd,
-                            contentDescription = "Save current command",
+                        Icon(if (alreadySaved) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd,
+                            contentDescription = if (alreadySaved) "Remove saved command" else "Save current command",
                             modifier = Modifier.size(21.dp))
                     }
                 }
@@ -361,7 +379,8 @@ internal fun AdbConsolePage(
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null,
                             tint = DashboardTone.INFO.accent,
                             modifier = Modifier.size(18.dp))
-                        Text("Autocomplete", style = MaterialTheme.typography.titleSmall,
+                        Text(if (completions.first().kind == CompletionKind.SMART) "Smart suggestion"
+                            else "Autocomplete", style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.weight(1f))
                         Text("Tap or Tab · never runs automatically",
                             style = MaterialTheme.typography.labelSmall,
@@ -393,6 +412,7 @@ internal fun AdbConsolePage(
                                             CompletionKind.HISTORY -> Icons.Rounded.History
                                             CompletionKind.BOOKMARK -> Icons.Rounded.Bookmark
                                             CompletionKind.COMMAND -> Icons.Rounded.Terminal
+                                            CompletionKind.SMART -> Icons.Rounded.AutoAwesome
                                         },
                                         contentDescription = null,
                                         tint = when (candidate.kind) {
@@ -413,6 +433,7 @@ internal fun AdbConsolePage(
                                             CompletionKind.HISTORY -> "History"
                                             CompletionKind.BOOKMARK -> "Saved"
                                             CompletionKind.COMMAND -> "Command"
+                                            CompletionKind.SMART -> "Smart"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -587,6 +608,23 @@ internal fun AdbConsolePage(
                                         MaterialTheme.colorScheme.error
                                     else MaterialTheme.colorScheme.onSurface,
                                 )
+                                remember(entry) {
+                                    CommandAdvisor.advise(entry.command, entry.output, entry.exitCode, entry.error)
+                                }?.let { advice ->
+                                    Row(verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null,
+                                            tint = DashboardTone.INFO.accent, modifier = Modifier.size(18.dp))
+                                        Text(advice.text, modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodySmall)
+                                        advice.fix?.let { fix ->
+                                            TextButton(onClick = {
+                                                onInputChange(TextFieldValue(fix, selection = TextRange(fix.length)))
+                                                suppressSuggestionsFor = fix
+                                            }) { Text("Use it") }
+                                        }
+                                    }
+                                }
                                 if (fullOutput.length > 16_384) {
                                     TextButton(onClick = { showFullOutput = !showFullOutput }) {
                                         Text(if (showFullOutput) "Show preview" else "Show full output")
@@ -599,7 +637,7 @@ internal fun AdbConsolePage(
             }
         }
         } else {
-            val commands = if (selectedTab == 1) console.history.asReversed()
+            val commands = if (selectedTab == 1) console.history
                 else console.bookmarks
             if (commands.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -618,9 +656,18 @@ internal fun AdbConsolePage(
                             selectContentTab(0)
                         }, shape = MaterialTheme.shapes.small,
                             color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                            Text(command, modifier = Modifier.padding(10.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(command, modifier = Modifier.weight(1f).padding(10.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace)
+                                if (selectedTab == 2) {
+                                    IconButton(onClick = { AdbConsole.toggleBookmark(context, command) }) {
+                                        Icon(Icons.Rounded.BookmarkRemove,
+                                            contentDescription = "Remove saved command",
+                                            modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -643,12 +690,13 @@ internal fun AdbConsolePage(
     if (confirmBookmark) {
         AlertDialog(
             onDismissRequest = { confirmBookmark = false },
-            title = { Text("Save command as bookmark?") },
-            text = { Text("Bookmarks are stored privately without encryption. Do not save passwords or tokens.") },
+            title = { Text(if (alreadySaved) "Remove saved command?" else "Save this command?") },
+            text = { Text(if (alreadySaved) "It stays in the input field and in this session's history."
+                else "Saved commands are stored privately without encryption. Do not save passwords or tokens.") },
             confirmButton = { Button(onClick = {
                 AdbConsole.toggleBookmark(context, input.text)
                 confirmBookmark = false
-            }, enabled = input.text.isNotBlank()) { Text("Save / Remove") } },
+            }, enabled = input.text.isNotBlank()) { Text(if (alreadySaved) "Remove" else "Save") } },
             dismissButton = { TextButton(onClick = { confirmBookmark = false }) { Text("Cancel") } },
         )
     }

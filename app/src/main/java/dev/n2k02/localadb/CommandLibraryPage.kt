@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Search
@@ -50,7 +49,6 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun CommandLibraryPage(
     modifier: Modifier = Modifier,
-    onBack: () -> Unit,
     onUse: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -68,20 +66,10 @@ internal fun CommandLibraryPage(
     ) {
         ModernPanel(Modifier.fillMaxWidth(), DashboardTone.INFO) {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Row(Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Back to ADB console")
-                    }
-                    Text("Browse shell commands",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f))
-                    ModernStatusChip(
-                        CommandLibrary.entries.size.toString() + " examples",
-                        DashboardTone.INFO, icon = Icons.Rounded.MenuBook
-                    )
-                }
+                ModernStatusChip(
+                    CommandLibrary.entries.size.toString() + " examples",
+                    DashboardTone.INFO, icon = Icons.Rounded.MenuBook
+                )
                 Text(
                     "Search a command, inspect what it does, then tap Use to fill the console. Nothing runs until you explicitly press Run.",
                     style = MaterialTheme.typography.bodySmall,

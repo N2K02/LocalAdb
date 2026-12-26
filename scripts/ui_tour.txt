@@ -1,0 +1,28 @@
+launch
+try Allow
+expect Home
+shot 1-home
+tap ADB
+expect Output
+tap ADB shell command
+type battery status
+expect Smart suggestion
+expect dumpsys battery
+shot 2-smart-suggestion
+tap dumpsys battery
+wait 1
+back
+tap Saved
+shot 3-saved
+tap Settings
+expect ADB connection
+shot 4-settings
+tap Updates
+expect Back
+shot 5-updates
+tap Back
+expect ADB connection
+tap Apps
+wait 2
+shot 6-apps
+tap Home

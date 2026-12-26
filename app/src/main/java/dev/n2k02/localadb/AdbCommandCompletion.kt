@@ -6,7 +6,7 @@ package dev.n2k02.localadb
  * is accepted as an alias and translated before running in our UID 2000 shell;
  * host-only ADB commands are never suggested as executable.
  */
-internal enum class CompletionKind { COMMAND, PACKAGE, PERMISSION, HISTORY, BOOKMARK }
+internal enum class CompletionKind { COMMAND, PACKAGE, PERMISSION, HISTORY, BOOKMARK, SMART }
 
 internal data class CompletionIndex(
     val packages: List<String> = emptyList(),
@@ -244,6 +244,15 @@ internal object AdbCommandCompletion {
                     segmentStart, cursor, left, "ADB shell alias",
                     appendSpace = example == "adb shell")
             }.toList()
+    }
+
+    /** Plain words when no command starts that way. [CommandCompletion.detail] is the library command. */
+    fun smartSuggestions(input: String, cursor: Int, index: CompletionIndex,
+                         chosen: Map<String, Int>): List<CommandCompletion> {
+        if (cursor != input.length) return emptyList()
+        return SmartCommands.suggest(input, index.packages, index.systemPackages, chosen).map {
+            CommandCompletion(it.command, CompletionKind.SMART, 0, input.length, input, it.entry.command)
+        }
     }
 
     private fun context(tokens: List<String>, position: Int, token: String): ContextKind {

@@ -37,9 +37,33 @@ class PublicReleaseContract(unittest.TestCase):
         self.assertNotIn('pull_request_target', build)
         self.assertIn(
             "github.event_name != 'pull_request' || "
-            "github.event.pull_request.head.repo.full_name == github.repository",
+            "(github.event.pull_request.head.repo.full_name == github.repository",
             build,
         )
+
+    def test_bot_pr_uses_non_publishing_validation(self):
+        workflows = ROOT / '.github/workflows'
+        build = (workflows / 'build.yml').read_text()
+        verify = (workflows / 'validate-pr.yml').read_text()
+        release_gate = re.search(r"(?m)^  build:\n(?:    [^\n]+\n)*?    if: ([^\n]+)", build).group(1)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", release_gate)
+        self.assertIn("github.actor != 'dependabot[bot]'", release_gate)
+        self.assertIn("!startsWith(github.event.pull_request.head.ref, 'dependabot/')", release_gate)
+        self.assertRegex(verify, r"(?m)^  pull_request:$")
+        self.assertRegex(verify, r"(?m)^  contents: read$")
+        self.assertRegex(verify, r"(?m)^  packages: read$")
+        self.assertNotIn("contents: write", verify)
+        self.assertNotIn("secrets.SIGNING_", verify)
+        self.assertNotIn("secrets.ANDROID_SIGNING_", verify)
+        self.assertNotIn("gh release", verify)
+        self.assertIn("testDebugUnitTest", verify)
+        self.assertIn("assembleDebug", verify)
+
+    def test_the_minified_release_is_started_before_anything_is_published(self):
+        build = (ROOT / '.github/workflows/build.yml').read_text()
+        self.assertIn('script: bash scripts/verify_release_startup.sh', build)
+        self.assertLess(build.index('scripts/verify_release_startup.sh'), build.index('Publish '))
+        self.assertIn('ui_tour.py', (ROOT / 'scripts/verify_release_startup.sh').read_text())
 
     def test_both_channels_keep_real_version_metadata(self):
         workflows = [p.read_text() for p in (ROOT / '.github/workflows').glob('*.yml')]

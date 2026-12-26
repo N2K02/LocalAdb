@@ -61,13 +61,10 @@ internal object AdbConsole {
                 return
             }
         synchronized(lock) {
-            val previous = state.value.bookmarks
-            val newBookmarks = if (command in previous) previous.filterNot { it == command }
-            else (previous + command).takeLast(AdbConsoleProtocol.MAX_BOOKMARKS).sorted()
+            val (newBookmarks, notice) = AdbBookmarks.toggle(state.value.bookmarks, command)
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putStringSet(KEY, newBookmarks.toSet()).apply()
-            state.update { it.copy(bookmarks = newBookmarks,
-                notice = if (command in previous) "Bookmark removed" else "Bookmark saved on this device") }
+            state.update { it.copy(bookmarks = newBookmarks, notice = notice) }
         }
     }
 
@@ -146,6 +143,11 @@ internal object AdbConsole {
             state.update { it.copy(notice = "Interrupting command…") }
             if (current?.isCompleted != false) state.update { it.copy(running = false) }
         }
+    }
+
+    /** Clears a message once it has been read, unless a newer one replaced it. */
+    fun dismissNotice(shown: String) = state.update {
+        if (it.notice == shown && !it.running) it.copy(notice = null) else it
     }
 
     fun clearOutput() = state.update { it.copy(entries = emptyList(), notice = "Output cleared") }

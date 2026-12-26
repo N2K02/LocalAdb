@@ -21,11 +21,19 @@ class AdbIdleEfficiencyTest {
         assertTrue(adapter.contains("AdbRecoveryWorker.schedule(app)"))
         assertTrue(adapter.contains("AdbEngine.updateHelperRecovery(app, enabled)"))
         assertTrue(engine.contains("NativeShizukuManager.maybeRecover(app)"))
-        assertTrue(engine.contains("delay(10_000L)"))
+        assertTrue(engine.contains("HelperCheckPace.next(wait, shared.state.value.connected"))
         assertTrue(engine.contains("NativeShizukuManager.refresh(app)"))
         assertTrue(engine.contains("helperRecovery?.isActive == true"))
         assertTrue(engine.contains("shared.state.value.connected"))
         assertTrue(adapter.contains("AdbCoreRegistry.install(it)"))
+    }
+
+    @Test fun healthyConnectionIsCheckedLessOftenAndTroubleRestoresTheFastCheck() {
+        val paces = generateSequence(HelperCheckPace.FIRST_MS) { HelperCheckPace.next(it, true) }.take(5).toList()
+        assertEquals(listOf(10_000L, 20_000L, 40_000L, 60_000L, 60_000L), paces)
+        assertEquals(10_000L, HelperCheckPace.next(60_000L, false))
+        // The slowest check still comes round before a recovery attempt may repeat.
+        assertTrue(HelperCheckPace.SLOWEST_MS <= ShizukuRecoveryPolicy.MIN_RETRY_INTERVAL_MS)
     }
 
     @Test fun quitReleasesWorkerObserverAndSharedCore() {

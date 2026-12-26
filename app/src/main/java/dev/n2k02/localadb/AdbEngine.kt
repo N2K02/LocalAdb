@@ -105,11 +105,14 @@ internal object AdbEngine {
         if (helperRecovery?.isActive == true) return
         val shared = ownedCore ?: return
         helperRecovery = scope.launch {
+            var wait = HelperCheckPace.FIRST_MS
             while (isActive && !AdbSettings.stopped(app)) {
                 NativeShizukuManager.refresh(app)
                 if (shared.state.value.connected && AdbSettings.get(app, AdbSettings.Option.WATCHDOG))
                     NativeShizukuManager.maybeRecover(app)
-                delay(10_000L)
+                wait = HelperCheckPace.next(wait, shared.state.value.connected &&
+                    NativeShizukuManager.state.value.serviceReady)
+                delay(wait)
             }
         }
     }
