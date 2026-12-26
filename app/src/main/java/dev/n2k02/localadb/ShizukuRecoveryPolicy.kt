@@ -13,4 +13,7 @@ internal object ShizukuRecoveryPolicy {
         elapsedMs: Long,
     ): Boolean = adbVerified && autoEnabled && !manuallyStopped && !busy &&
         !binderReady && elapsedMs >= MIN_RETRY_INTERVAL_MS
+
+    /** A requested start waits for a verified ADB shell, and only for one. */
+    fun keepPendingStart(wanted: Boolean, adbReady: Boolean): Boolean = wanted && !adbReady
 }

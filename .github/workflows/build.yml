@@ -226,7 +226,6 @@ jobs:
           if-no-files-found: error
 
       - name: Publish signed APK to LocalAdb Releases
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.ref != 'ci/dependabot-validation-2026-12-01'
         # Private releases are visible to repository collaborators only.
         env:
           GH_TOKEN: ${{ github.token }}

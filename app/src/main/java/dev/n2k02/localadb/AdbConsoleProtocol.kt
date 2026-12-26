@@ -68,6 +68,25 @@ internal object AdbConsoleProtocol {
     }
 }
 
+/** Saved commands stay sorted, unique and bounded. A full list never drops one silently. */
+internal object AdbBookmarks {
+    const val REMOVED = "Bookmark removed"
+    const val SAVED = "Bookmark saved on this device"
+    const val FULL = "Saved list is full. Remove a command first."
+
+    /** True when the text in the input field is already saved, however it was spaced. */
+    fun contains(saved: List<String>, raw: String): Boolean =
+        runCatching { AdbConsoleProtocol.normalized(raw) }.getOrNull() in saved
+
+    fun toggle(saved: List<String>, command: String,
+               limit: Int = AdbConsoleProtocol.MAX_BOOKMARKS): Pair<List<String>, String> = when {
+        command in saved -> saved.filterNot { it == command } to REMOVED
+        saved.size >= limit -> saved to FULL
+        else -> (saved + command).sorted() to SAVED
+    }
+}
+
+/** Newest command first; both the History tab and suggestions show this order as is. */
 internal class AdbConsoleHistory(private val limit: Int = AdbConsoleProtocol.MAX_HISTORY) {
     init { require(limit >= 1) }
     private val items = ArrayDeque<String>()

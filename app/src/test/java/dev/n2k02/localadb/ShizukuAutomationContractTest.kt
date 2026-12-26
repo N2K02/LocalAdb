@@ -15,6 +15,22 @@ class ShizukuAutomationContractTest {
         assertFalse(ShizukuIntentAccess.matches(expected, "a".repeat(63)))
     }
 
+    @Test fun startBeforeAdbIsReadyWaitsForTheVerifiedShell() {
+        assertTrue(ShizukuRecoveryPolicy.keepPendingStart(wanted = true, adbReady = false))
+        assertFalse(ShizukuRecoveryPolicy.keepPendingStart(wanted = true, adbReady = true))
+        assertFalse(ShizukuRecoveryPolicy.keepPendingStart(wanted = false, adbReady = false))
+        val receiver = File("src/main/java/dev/n2k02/localadb/ShizukuAutomationReceiver.kt").readText()
+        // The token check comes first; an unauthorized intent must never wake ADB.
+        assertTrue(receiver.indexOf("ShizukuIntentAccess.authorized(context, supplied)") <
+            receiver.indexOf("AdbRecoveryWorker.onAutomationStart("))
+        val worker = File("src/main/java/dev/n2k02/localadb/AdbRecoveryWorker.kt").readText()
+        assertTrue(worker.contains("withTimeoutOrNull(AUTOMATION_WAIT_MS)"))
+        assertTrue(worker.contains("cancelUniqueWork(AUTOMATION)"))
+        val manager = File("src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt").readText()
+        val stop = manager.substringAfter("@Synchronized fun stop(").substringBefore("fun restart(")
+        assertTrue("A Stop also drops a waiting start", stop.contains("pendingStart = false"))
+    }
+
     @Test fun receiverAndManifestRequireOptInToken() {
         val receiver = File("src/main/java/dev/n2k02/localadb/ShizukuAutomationReceiver.kt").readText()
         val manifest = File("src/main/AndroidManifest.xml").readText()

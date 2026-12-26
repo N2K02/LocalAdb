@@ -72,7 +72,7 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
         page = target
     }
 
-    BackHandler(enabled = page != Page.HOME || visitedTabs.size > 1) {
+    fun goBack() {
         when (page) {
             Page.COMMAND_LIBRARY, Page.ADB_CONNECTION, Page.UPDATES -> {
                 val parent = Navigation.back(page)
@@ -92,6 +92,7 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
             }
         }
     }
+    BackHandler(enabled = page != Page.HOME || visitedTabs.size > 1) { goBack() }
     val updates by LiveUpdater.controller.status.collectAsState()
 
     Scaffold(
@@ -104,6 +105,11 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
                             modifier = Modifier.size(24.dp))
                         Text(titleFor(page), style = MaterialTheme.typography.titleLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
+                navigationIcon = {
+                    if (page !in mainTabs) IconButton(onClick = { goBack() }) {
+                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
@@ -181,7 +187,6 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
             )
             Page.COMMAND_LIBRARY -> CommandLibraryPage(
                 modifier = Modifier.padding(inset),
-                onBack = { page = Page.ADB },
                 onUse = { selected ->
                     adbDraft = TextFieldValue(selected,
                         selection = TextRange(selected.length))

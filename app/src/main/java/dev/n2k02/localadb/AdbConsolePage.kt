@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -188,6 +189,14 @@ internal fun AdbConsolePage(
     }
 
     LaunchedEffect(Unit) { AdbConsole.loadBookmarks(context) }
+    LaunchedEffect(console.notice, console.running) {
+        val shown = console.notice
+        if (shown != null && !console.running) {
+            kotlinx.coroutines.delay(4_000)
+            AdbConsole.dismissNotice(shown)
+        }
+    }
+    val alreadySaved = AdbBookmarks.contains(console.bookmarks, input.text)
     LaunchedEffect(console.entries.lastOrNull(), search) {
         // Newest is index 0; reset scroll on a new output or search.
         if (filtered.isNotEmpty()) list.scrollToItem(0)
@@ -344,8 +353,8 @@ internal fun AdbConsolePage(
                     }
                     IconButton(onClick = { confirmBookmark = true },
                         enabled = input.text.isNotBlank(), modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Rounded.BookmarkAdd,
-                            contentDescription = "Save current command",
+                        Icon(if (alreadySaved) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd,
+                            contentDescription = if (alreadySaved) "Remove saved command" else "Save current command",
                             modifier = Modifier.size(21.dp))
                     }
                 }
@@ -599,7 +608,7 @@ internal fun AdbConsolePage(
             }
         }
         } else {
-            val commands = if (selectedTab == 1) console.history.asReversed()
+            val commands = if (selectedTab == 1) console.history
                 else console.bookmarks
             if (commands.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -618,9 +627,18 @@ internal fun AdbConsolePage(
                             selectContentTab(0)
                         }, shape = MaterialTheme.shapes.small,
                             color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                            Text(command, modifier = Modifier.padding(10.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(command, modifier = Modifier.weight(1f).padding(10.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace)
+                                if (selectedTab == 2) {
+                                    IconButton(onClick = { AdbConsole.toggleBookmark(context, command) }) {
+                                        Icon(Icons.Rounded.BookmarkRemove,
+                                            contentDescription = "Remove saved command",
+                                            modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -643,12 +661,13 @@ internal fun AdbConsolePage(
     if (confirmBookmark) {
         AlertDialog(
             onDismissRequest = { confirmBookmark = false },
-            title = { Text("Save command as bookmark?") },
-            text = { Text("Bookmarks are stored privately without encryption. Do not save passwords or tokens.") },
+            title = { Text(if (alreadySaved) "Remove saved command?" else "Save this command?") },
+            text = { Text(if (alreadySaved) "It stays in the input field and in this session's history."
+                else "Saved commands are stored privately without encryption. Do not save passwords or tokens.") },
             confirmButton = { Button(onClick = {
                 AdbConsole.toggleBookmark(context, input.text)
                 confirmBookmark = false
-            }, enabled = input.text.isNotBlank()) { Text("Save / Remove") } },
+            }, enabled = input.text.isNotBlank()) { Text(if (alreadySaved) "Remove" else "Save") } },
             dismissButton = { TextButton(onClick = { confirmBookmark = false }) { Text("Cancel") } },
         )
     }

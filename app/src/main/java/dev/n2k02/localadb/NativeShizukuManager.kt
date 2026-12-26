@@ -58,6 +58,8 @@ internal object NativeShizukuManager {
     @Volatile private var launch: Job? = null
     @Volatile private var lastAttemptMs = 0L
     @Volatile private var shuttingDown = false
+    /** An authorized START that arrived before ADB was verified; the verified shell completes it. */
+    private var pendingStart = false
 
     fun autostart(context: Context): Boolean =
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(ENABLED, true)
@@ -142,7 +144,8 @@ internal object NativeShizukuManager {
         if (shuttingDown || AdbSettings.stopped(app)) return
         // Authenticated external START is an explicit user-authorized resume.
         if (explicit) setManuallyStopped(app, false)
-        if (!explicit && (!autostart(app) || manuallyStopped(app))) {
+        val wanted = explicit || pendingStart
+        if (!wanted && (!autostart(app) || manuallyStopped(app))) {
             if (manuallyStopped(app)) state.update {
                 it.copy(manuallyStopped = true,
                     message = "Stopped manually. Tap Restart to run again.")
@@ -150,7 +153,9 @@ internal object NativeShizukuManager {
             return
         }
         val previous = launch
-        if (previous?.isCompleted == false && !explicit) return
+        if (previous?.isCompleted == false && !wanted) return
+        val adbReady = AdbEngine.status.value.connected && AdbTransport.isConnected
+        pendingStart = ShizukuRecoveryPolicy.keepPendingStart(wanted, adbReady)
         ensureScope()
         launch = scope.launch {
             previous?.join()
@@ -194,6 +199,7 @@ internal object NativeShizukuManager {
         LocalHelperDiagnostics.cancel()
         val app = context.applicationContext
         if (shuttingDown || AdbSettings.stopped(app)) return
+        pendingStart = false
         setManuallyStopped(app, true)
         launch?.cancel()
         ensureScope()
