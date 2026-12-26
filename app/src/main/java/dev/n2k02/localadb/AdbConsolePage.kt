@@ -161,7 +161,8 @@ internal fun AdbConsolePage(
         expandedEntry = console.entries.lastOrNull()
         if (console.entries.isNotEmpty()) selectContentTab(0)
     }
-    val completions = remember(input.text, input.selection, completionIndex,
+    var smartChoices by remember { mutableStateOf(SmartChoices.load(context)) }
+    val completions = remember(input.text, input.selection, completionIndex, smartChoices,
         console.history, console.bookmarks, console.running, searchOpen,
         suppressSuggestionsFor) {
         if (console.running || searchOpen || !input.selection.collapsed ||
@@ -172,7 +173,10 @@ internal fun AdbConsolePage(
             index = completionIndex,
             history = console.history,
             bookmarks = console.bookmarks,
-        )
+        ).ifEmpty {
+            AdbCommandCompletion.smartSuggestions(input.text, input.selection.end,
+                completionIndex, smartChoices)
+        }
     }
     val filtered = remember(console.entries, search) {
         if (search.isBlank()) console.entries
@@ -223,6 +227,11 @@ internal fun AdbConsolePage(
         val applied = AdbCommandCompletion.apply(input.text, candidate) ?: return
         onInputChange(TextFieldValue(applied.text, selection = TextRange(applied.cursor)))
         suppressSuggestionsFor = null
+        if (candidate.kind == CompletionKind.SMART) {
+            SmartChoices.remember(context, candidate.detail)
+            smartChoices = SmartChoices.load(context)
+            suppressSuggestionsFor = applied.text
+        }
     }
 
     Column(
@@ -370,7 +379,8 @@ internal fun AdbConsolePage(
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null,
                             tint = DashboardTone.INFO.accent,
                             modifier = Modifier.size(18.dp))
-                        Text("Autocomplete", style = MaterialTheme.typography.titleSmall,
+                        Text(if (completions.first().kind == CompletionKind.SMART) "Smart suggestion"
+                            else "Autocomplete", style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.weight(1f))
                         Text("Tap or Tab · never runs automatically",
                             style = MaterialTheme.typography.labelSmall,
@@ -402,6 +412,7 @@ internal fun AdbConsolePage(
                                             CompletionKind.HISTORY -> Icons.Rounded.History
                                             CompletionKind.BOOKMARK -> Icons.Rounded.Bookmark
                                             CompletionKind.COMMAND -> Icons.Rounded.Terminal
+                                            CompletionKind.SMART -> Icons.Rounded.AutoAwesome
                                         },
                                         contentDescription = null,
                                         tint = when (candidate.kind) {
@@ -422,6 +433,7 @@ internal fun AdbConsolePage(
                                             CompletionKind.HISTORY -> "History"
                                             CompletionKind.BOOKMARK -> "Saved"
                                             CompletionKind.COMMAND -> "Command"
+                                            CompletionKind.SMART -> "Smart"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -596,6 +608,23 @@ internal fun AdbConsolePage(
                                         MaterialTheme.colorScheme.error
                                     else MaterialTheme.colorScheme.onSurface,
                                 )
+                                remember(entry) {
+                                    CommandAdvisor.advise(entry.command, entry.output, entry.exitCode, entry.error)
+                                }?.let { advice ->
+                                    Row(verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null,
+                                            tint = DashboardTone.INFO.accent, modifier = Modifier.size(18.dp))
+                                        Text(advice.text, modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodySmall)
+                                        advice.fix?.let { fix ->
+                                            TextButton(onClick = {
+                                                onInputChange(TextFieldValue(fix, selection = TextRange(fix.length)))
+                                                suppressSuggestionsFor = fix
+                                            }) { Text("Use it") }
+                                        }
+                                    }
+                                }
                                 if (fullOutput.length > 16_384) {
                                     TextButton(onClick = { showFullOutput = !showFullOutput }) {
                                         Text(if (showFullOutput) "Show preview" else "Show full output")

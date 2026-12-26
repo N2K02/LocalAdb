@@ -36,6 +36,12 @@ header and VRec-style Home status cards.
   shell. Host-only `adb devices/connect/pair/push/pull` actions are never
   presented as runnable commands. Typing `adb` suggests valid `adb shell`
   examples instead of suppressing autocomplete.
+- **Smart suggestions (offline)**: plain words such as `stop youtube` or
+  `how much space` become one of LocalAdb's own documented commands, with the
+  installed package filled in. A failed command gets a plain reason and, when
+  it is certain, a fix. Everything is computed on the phone, no model is
+  downloaded, only counts of chosen built-in commands are stored, and nothing
+  runs until **Run** is pressed.
 - **Commands submenu**: a searchable, categorized built-in command reference
   accessed through **Adb → Commands**, with descriptions and read-only,
   modifies-device or host-only badges. **Use in console** pre-fills the
