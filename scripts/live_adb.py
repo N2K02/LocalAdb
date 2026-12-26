@@ -76,6 +76,9 @@ until("Shizuku starts by itself after ADB is verified", server, 60)
 
 ui.adb("shell", "input", "keyevent", "KEYCODE_BACK")
 ui.tap(ui.wait_for("Home"))
+expand = ui.wait_for("Expand Shizuku server", 5)
+if expand is not None:
+    ui.tap(expand)
 row = None
 for _ in range(6):
     row = ui.find("Shizuku start / stop intents")
@@ -84,7 +87,14 @@ for _ in range(6):
     ui.scroll()
 if row is None:
     fail("the automation switch was not found")
-switch = next((n for n in ui.nodes() if n.get("checkable") == "true"), None)
+
+
+def top(node):
+    return int(re.findall(r"\d+", node.get("bounds"))[1])
+
+
+switches = [n for n in ui.nodes() if n.get("checkable") == "true"]
+switch = min(switches, key=lambda n: abs(top(n) - top(row)), default=None)
 if switch is None:
     fail("the automation switch has no state")
 ui.tap(switch)
