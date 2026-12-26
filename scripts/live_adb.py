@@ -7,7 +7,7 @@ import time
 import ui_tour as ui
 
 PKG = "dev.n2k02.localadb"
-SERVER = "localadb_shizuku_server"
+SERVER = "shizuku_server"
 
 
 def labels():
@@ -16,6 +16,7 @@ def labels():
 
 def fail(reason):
     print("  shows:", " | ".join(labels()))
+    print(ui.adb("shell", "ps", "-A", "-o", "USER,PID,ARGS", check=False)[-2500:])
     print(ui.adb("logcat", "-d", "-v", "brief", "-t", "400", check=False)[-12000:])
     raise SystemExit(f"::error::Live ADB test: {reason}")
 
