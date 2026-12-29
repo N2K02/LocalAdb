@@ -16,3 +16,4 @@ for attempt in 1 2; do
 done
 python3 scripts/ui_tour.py "$PKG" scripts/ui_tour.txt
 PYTHONPATH=scripts python3 scripts/live_adb.py
+PYTHONPATH=scripts python3 scripts/live_reboot.py

@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Restarts the emulator for real and proves that Shizuku comes back while nobody opens LocalAdb.
+
+Runs after live_adb.py, which leaves a verified shell and a running Shizuku behind. The last part
+takes ADB port 5555 away from the app, as on a phone after a restart: then only Wireless debugging
+can bring Shizuku back, and only once Wi-Fi is there.
+"""
+import re
+import time
+
+import ui_tour as ui
+from live_adb_tools import PKG, fail, labels, server, server_pid, shows, until
+
+PREFS = f"/data/data/{PKG}/shared_prefs/localadb_options.xml"
+
+
+def shell(*command, check=False):
+    return ui.adb("shell", *command, check=check).strip()
+
+
+def wait_for_boot(before):
+    end = time.time() + 240
+    while time.time() < end:
+        boot = shell("cat", "/proc/sys/kernel/random/boot_id")
+        if boot and boot != before and shell("getprop", "sys.boot_completed") == "1":
+            return
+        time.sleep(2)
+    raise SystemExit("::error::Restart test: the emulator did not come back")
+
+
+def restart():
+    before = shell("cat", "/proc/sys/kernel/random/boot_id")
+    ui.adb("reboot", check=False)
+    wait_for_boot(before)
+    shell("wm", "dismiss-keyguard")
+    return time.time()
+
+
+def not_opened():
+    if f"{PKG}/.MainActivity" in shell("dumpsys", "activity", "activities"):
+        fail("LocalAdb's screen was opened, so this proves nothing")
+
+
+def back_unattended(what, seconds, since):
+    until(what, server, seconds)
+    not_opened()
+    print(f"  after {time.time() - since:.0f} s, with LocalAdb never opened", flush=True)
+
+
+def open_start_page():
+    ui.adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity")
+    ui.tap(ui.wait_for("Settings"))
+    ui.tap(ui.wait_for("Start on boot"))
+    time.sleep(2)
+
+
+def switch():
+    found = [n for n in ui.nodes() if n.get("checkable") == "true"]
+    if len(found) != 1:
+        fail(f"expected one switch on the Start on boot page, found {len(found)}")
+    return found[0]
+
+
+def close_app():
+    shell("input", "keyevent", "KEYCODE_HOME")
+    time.sleep(2)
+    # Ends the process as Android does with one it no longer needs; force-stop would block restarts.
+    shell("am", "kill", PKG)
+
+
+def run_check():
+    """Makes Android run the app's 15-minute check now."""
+    jobs = re.findall(rf"JOB #u0a\d+/(\d+): \S+ {re.escape(PKG)}/\S*SystemJobService",
+                      shell("dumpsys", "jobscheduler", PKG))
+    if not jobs:
+        print(shell("dumpsys", "jobscheduler", PKG)[:4000])
+        fail("Android holds no background check for LocalAdb")
+    for job in dict.fromkeys(jobs):
+        shell("cmd", "jobscheduler", "run", "-f", PKG, job)
+
+
+def part(title):
+    print(f"== {title}", flush=True)
+
+
+part("Restart with the switch on")
+open_start_page()
+until("the page says it is ready", shows("Ready for the next restart"), 30)
+if switch().get("checked") != "true":
+    fail("Start on boot is not on by default")
+since = restart()
+back_unattended("Shizuku runs after a restart", 240, since)
+open_start_page()
+until("the page tells what came of the restart", shows("Since the last restart: Shizuku came back at"), 20)
+
+part("The server ends without a restart")
+close_app()
+healthy = server_pid()
+run_check()
+time.sleep(20)
+if server_pid() != healthy:
+    fail("a background check replaced a healthy server")
+print("OK: a background check leaves a healthy server alone")
+shell("am", "kill", PKG)
+shell("kill", healthy)
+until("the server is gone", lambda: not server(), 20)
+run_check()
+since = time.time()
+back_unattended("the background check starts Shizuku again", 120, since)
+
+part("Restart with the switch off")
+open_start_page()
+ui.tap(switch())
+until("the page says it is off", shows("Off. Shizuku stays stopped"), 10)
+close_app()
+restart()
+time.sleep(75)
+if server():
+    fail("Shizuku started after a restart although Start on boot is off")
+print("OK: with the switch off nothing starts")
+open_start_page()
+ui.tap(switch())
+until("Shizuku runs once the app is open", server, 90)
+until("the page is ready again", shows("Ready for the next restart"), 40)
+
+part("Only Wireless debugging, and Wi-Fi comes late")
+close_app()
+ui.adb("root")
+ui.adb("wait-for-device")
+time.sleep(3)
+shell("am", "force-stop", PKG)
+options = re.sub(r'\s*<boolean name="tcp_5555"[^>]*/>', "", shell("cat", PREFS, check=True))
+if "</map>" not in options:
+    fail("the app's options could not be read")
+options = options.replace("</map>", '<boolean name="tcp_5555" value="false" /></map>')
+shell(f"cat > {PREFS} <<'X'\n{options}\nX", check=True)
+ui.adb("unroot")
+ui.adb("wait-for-device")
+time.sleep(3)
+shell("settings", "put", "global", "adb_wifi_enabled", "1")
+for _ in range(8):
+    time.sleep(1)
+    always = ui.find("Always allow")
+    if always is not None:
+        ui.tap(always)
+        ui.tap(ui.find("Allow"))
+        break
+print("  Wireless debugging:", shell("settings", "get", "global", "adb_wifi_enabled"),
+      "port:", shell("getprop", "service.adb.tls.port"), flush=True)
+ui.adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity")
+until("the app connects over Wireless debugging alone", shows("TLS"), 90)
+until("Shizuku runs over Wireless debugging", server, 90)
+close_app()
+shell("svc", "wifi", "disable")
+time.sleep(3)
+restart()
+time.sleep(60)
+if server():
+    fail("Shizuku started without Wi-Fi, so this proves nothing")
+print("  without Wi-Fi: Wireless debugging is", shell("settings", "get", "global", "adb_wifi_enabled"))
+shell("svc", "wifi", "enable")
+back_unattended("Shizuku runs once Wi-Fi arrives after the restart", 240, time.time())
+print("PASS: restart test")

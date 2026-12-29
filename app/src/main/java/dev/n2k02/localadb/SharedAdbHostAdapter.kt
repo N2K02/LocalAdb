@@ -11,6 +11,12 @@ import dev.n2k02.adb.core.AdbOption
 import dev.n2k02.adb.core.AdbPreferenceStore
 import dev.n2k02.adb.core.LibAdbWire
 import dev.n2k02.adb.core.LocalAdbDiscovery
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Single authorized transport for LocalAdb, backed by the existing persisted key. */
 internal object SharedAdbHostAdapter {
@@ -53,20 +59,35 @@ internal object SharedAdbHostAdapter {
             }
 
             override suspend fun onRestoreAfterRestartChanged(enabled: Boolean) {
-                val pkg = app.packageName.takeIf { it.matches(Regex("[A-Za-z0-9_.]+")) }
-                    ?: return
-                val alreadyGranted = app.checkSelfPermission(
-                    "android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED
-                if (alreadyGranted == enabled) return
-                val action = if (enabled) "grant" else "revoke"
-                runCatching {
-                    adb.execVerified("pm $action $pkg android.permission.WRITE_SECURE_SETTINGS", 10_000)
-                }
+                // AdbSettings already holds the choice. Its own scope finishes even if the page closes.
+                permissionScope.launch { syncRestorePermission(app) }
             }
         }
         adb = AdbCore(LibAdbWire(app, identity, "LOCALADB"), Choices(app),
             LocalAdbDiscovery(app), hooks)
         return adb
+    }
+
+    /** The off-Wi-Fi shield uses the same permission, so switching boot start off must not take it. */
+    internal fun mayChangeSecureSettings(grant: Boolean, shieldOn: Boolean) = grant || !shieldOn
+
+    private val permissionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val permissionLock = Mutex()
+
+    /** Follows the saved choice, so quick changes end on the last one. */
+    private suspend fun syncRestorePermission(app: Context) = permissionLock.withLock {
+        val adb = current()?.takeIf { it.state.value.connected } ?: return@withLock
+        val pkg = app.packageName.takeIf { it.matches(Regex("[A-Za-z0-9_.]+")) } ?: return@withLock
+        val wanted = AdbSettings.get(app, AdbSettings.Option.RESTORE_AFTER_RESTART)
+        val granted = app.checkSelfPermission(
+            "android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED
+        if (granted == wanted || !mayChangeSecureSettings(wanted, Resilience.shield(app))) return@withLock
+        val action = if (wanted) "grant" else "revoke"
+        runCatching {
+            adb.execVerified("pm $action $pkg android.permission.WRITE_SECURE_SETTINGS", 10_000)
+        }
+        // Android's own answer reaches the Start on boot page through this state.
+        AdbPermissionBootstrap.configure(app)
     }
 
     private class Choices(private val app: Context) : AdbPreferenceStore {
@@ -75,6 +96,8 @@ internal object SharedAdbHostAdapter {
             AdbSettings.get(app, AdbSettings.Option.valueOf(option.name))
         override fun setEnabled(option: AdbOption, enabled: Boolean) {
             AdbSettings.set(app, AdbSettings.Option.valueOf(option.name), enabled)
+            if (option == AdbOption.START_ON_BOOT || option == AdbOption.RESTORE_AFTER_RESTART)
+                permissionScope.launch { syncRestorePermission(app) }
             if (option == AdbOption.WATCHDOG) {
                 AdbRecoveryWorker.schedule(app)
                 AdbEngine.updateHelperRecovery(app, enabled)

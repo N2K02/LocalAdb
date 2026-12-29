@@ -53,6 +53,11 @@ header and VRec-style Home status cards.
   copy actions, exit status, duration, errors and output search.
 - **Settings > ADB connection**: pairing, watchdog, boot/reboot restore,
   TCP/5555. This remains a submenu; the console is the main Adb tab.
+- **Settings > Start on boot**: one switch, on by default. After a restart and
+  the first unlock, Android holds the work until Wi-Fi connects; LocalAdb then
+  turns Wireless debugging back on, connects and starts Shizuku without being
+  opened. The page says what would stop that and what came of the last restart.
+  "Restore after restart" under ADB connection is the same choice.
 - **Settings > Updates**: shared updater. No duplicate Apps or Adb commands
   entry in Settings; Logs and Diagnostics remain hidden.
 - **Quit**: interrupts commands, stops native Shizuku, cancels recovery
@@ -102,7 +107,10 @@ LocalAdb-owned server; it persists a manual-stop choice so the ADB watchdog
 does not immediately restart it. **Restart** clears that choice and
 performs a controlled stop/start. No external Shizuku manager is needed.
 The verified ADB watchdog checks Shizuku health too, with a minimum 90-second
-retry interval to avoid reconnect loops.
+retry interval to avoid reconnect loops. While LocalAdb is closed, Android
+freezes its process soon after a job ends, so every background job stays in
+`UnattendedRecovery.run` until Shizuku answers, no ADB listener can exist, or
+its time is up. A server that already answers is never restarted by a check.
 
 When server startup fails, Home exposes **Show server diagnostics**
 with bounded excerpts from the native starter output, staged APK metadata and

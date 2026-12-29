@@ -72,10 +72,12 @@ internal object AdbEngine {
         status.value = statusOf(adb.state.value)
     }
 
-    @Synchronized fun start(context: Context, explicit: Boolean = false) {
+    /** True when this call began the first connection attempt of the running process. */
+    @Synchronized fun start(context: Context, explicit: Boolean = false): Boolean {
         val app = context.applicationContext
         if (explicit) AdbSettings.setStopped(app, false)
-        if (AdbSettings.stopped(app) || !AdbNetworkAccess.granted(app)) return
+        if (AdbSettings.stopped(app) || !AdbNetworkAccess.granted(app)) return false
+        var began = false
         val shared = SharedAdbHostAdapter.core(app)
         if (!active || ownedCore !== shared) {
             if (scope.coroutineContext[Job]?.isActive != true) {
@@ -88,12 +90,15 @@ internal object AdbEngine {
             observer = scope.launch {
                 shared.state.collect { status.value = statusOf(it) }
             }
+            scope.launch { restoreAfterReboot(app) }
             shared.acquireService()
+            began = true
         }
         AdbRecoveryWorker.schedule(app)
         runCatching { UsbDebuggingWatch.arm(app) }
         updateHelperRecovery(app, AdbSettings.get(app, AdbSettings.Option.WATCHDOG))
         if (explicit) retry(app)
+        return began
     }
 
     /** Shizuku is app-specific, not a second ADB watchdog. ADB transport and
@@ -157,14 +162,18 @@ internal object AdbEngine {
         }
     }
 
-    /** Preserve explicit opt-in and same-boot off safeguards from LocalAdb. */
-    fun restoreAfterReboot(context: Context): RestorePolicy.Decision {
-        val app = context.applicationContext
-        val connectivity = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        val wifi = connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
+    fun onWifi(context: Context): Boolean {
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        return connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
             ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        val decision = AdbSettings.canRestore(app, wifi)
+    }
+
+    /** Preserve explicit opt-in and same-boot off safeguards from LocalAdb. */
+    @Synchronized fun restoreAfterReboot(context: Context): RestorePolicy.Decision {
+        val app = context.applicationContext
+        val decision = AdbSettings.canRestore(app, onWifi(app))
         if (decision == RestorePolicy.Decision.RESTORE) {
+            AdbSettings.countRestore(app)
             val success = runCatching {
                 Settings.Global.putInt(app.contentResolver, "adb_wifi_enabled", 1)
             }.getOrDefault(false)

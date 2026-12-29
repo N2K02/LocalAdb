@@ -41,6 +41,7 @@ private fun iconFor(page: Page): ImageVector = when (page) {
     Page.COMMAND_LIBRARY -> Icons.Rounded.MenuBook
     Page.SETTINGS -> Icons.Rounded.Settings
     Page.ADB_CONNECTION -> Icons.Rounded.Wifi
+    Page.STARTUP -> Icons.Rounded.RestartAlt
     Page.UPDATES -> Icons.Rounded.SystemUpdate
 }
 
@@ -51,6 +52,7 @@ private fun titleFor(page: Page): String = when (page) {
     Page.COMMAND_LIBRARY -> "Commands"
     Page.SETTINGS -> "Settings"
     Page.ADB_CONNECTION -> "ADB connection"
+    Page.STARTUP -> "Start on boot"
     Page.UPDATES -> "Updates"
 }
 
@@ -74,7 +76,7 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
 
     fun goBack() {
         when (page) {
-            Page.COMMAND_LIBRARY, Page.ADB_CONNECTION, Page.UPDATES -> {
+            Page.COMMAND_LIBRARY, Page.ADB_CONNECTION, Page.STARTUP, Page.UPDATES -> {
                 val parent = Navigation.back(page)
                 if (parent != Page.valueOf(visitedTabs.last())) {
                     visitedTabs = TabVisitHistory.select(visitedTabs, parent.name)
@@ -147,7 +149,7 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
                     icon = { Icon(Icons.Rounded.Terminal, contentDescription = "ADB shell") },
                     label = { Text("ADB") })
                 NavigationBarItem(
-                    selected = page in listOf(Page.SETTINGS, Page.ADB_CONNECTION, Page.UPDATES),
+                    selected = page in listOf(Page.SETTINGS, Page.ADB_CONNECTION, Page.STARTUP, Page.UPDATES),
                     onClick = { selectMainTab(Page.SETTINGS) },
                     icon = {
                         N2K02UpdateBadgedIcon(updates) {
@@ -197,6 +199,7 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
                 page = it
             }
             Page.ADB_CONNECTION -> AdbConnectionPage(Modifier.padding(inset))
+            Page.STARTUP -> StartupPage(Modifier.padding(inset))
             Page.APPS -> AppsPage(pageModifier)
             Page.UPDATES -> UpdatesPage(Modifier.padding(inset))
         }
@@ -542,6 +545,12 @@ private fun SettingsPage(modifier: Modifier, hasUpdate: Boolean, onNavigate: (Pa
             supportingContent = { Text("Pairing, verified shell, automatic recovery and TCP/5555") },
             leadingContent = { Icon(Icons.Rounded.Wifi, contentDescription = null) },
             modifier = Modifier.clickable { onNavigate(Page.ADB_CONNECTION) })
+        ListItem(
+            headlineContent = { Text("Start on boot") },
+            supportingContent = { Text(StartupText.row(
+                AdbSettings.get(LocalContext.current, AdbSettings.Option.START_ON_BOOT))) },
+            leadingContent = { Icon(Icons.Rounded.RestartAlt, contentDescription = null) },
+            modifier = Modifier.clickable { onNavigate(Page.STARTUP) })
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
         ListItem(
             headlineContent = { Text("Updates") },

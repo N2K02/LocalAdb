@@ -77,9 +77,8 @@ class ShizukuAutomationReceiver : BroadcastReceiver() {
         when (action) {
             ShizukuIntentAccess.ACTION_START -> {
                 NativeShizukuManager.start(context.applicationContext, explicit = true)
-                // Without a verified ADB shell the start above can only wait for one.
-                if (!AdbEngine.status.value.connected)
-                    AdbRecoveryWorker.onAutomationStart(context.applicationContext)
+                // The work waits for ADB where needed, and keeps Android from freezing the start.
+                AdbRecoveryWorker.onAutomationStart(context.applicationContext)
             }
             ShizukuIntentAccess.ACTION_STOP ->
                 NativeShizukuManager.stop(context.applicationContext)

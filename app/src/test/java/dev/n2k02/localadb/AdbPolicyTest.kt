@@ -45,6 +45,23 @@ class AdbPolicyTest {
         assertEquals(RestorePolicy.Decision.USER_DISABLED, RestorePolicy.decide(ready().copy(verifiedBoot = -1)))
         assertEquals(RestorePolicy.Decision.USER_DISABLED, RestorePolicy.decide(ready().copy(currentBoot = -1)))
     }
+    @Test fun androidDroppingTheSettingIsRetriedAFewTimesThenRespected() {
+        assertEquals(RestorePolicy.Decision.RESTORE, RestorePolicy.decide(ready().copy(restoresThisBoot = 2)))
+        assertEquals(RestorePolicy.Decision.USER_DISABLED,
+            RestorePolicy.decide(ready().copy(restoresThisBoot = RestorePolicy.MAX_RESTORES)))
+        assertEquals(RestorePolicy.Decision.ALREADY_ON,
+            RestorePolicy.decide(ready().copy(restoresThisBoot = 9, wirelessEnabled = true)))
+    }
+    @Test fun startOnBootAndWirelessRestoreAreOneChoice() {
+        val both = listOf(AdbSettings.Option.START_ON_BOOT, AdbSettings.Option.RESTORE_AFTER_RESTART)
+        both.forEach { assertEquals(both, AdbSettings.changedTogether(it)) }
+        assertEquals(listOf(AdbSettings.Option.WATCHDOG),
+            AdbSettings.changedTogether(AdbSettings.Option.WATCHDOG))
+        assertTrue(AdbSettings.restoresWireless(startOnBoot = true, storedChoice = true))
+        // Off means off, and an "off" from when these were two switches is kept.
+        assertFalse(AdbSettings.restoresWireless(startOnBoot = false, storedChoice = true))
+        assertFalse(AdbSettings.restoresWireless(startOnBoot = true, storedChoice = false))
+    }
     @Test fun safeFailureStates() {
         assertEquals(RestorePolicy.Decision.NOT_PAIRED, RestorePolicy.decide(ready().copy(paired = false)))
         assertEquals(RestorePolicy.Decision.STOPPED, RestorePolicy.decide(ready().copy(stopped = true)))
