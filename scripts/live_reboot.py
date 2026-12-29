@@ -41,7 +41,7 @@ def not_opened():
         fail("LocalAdb's screen was opened, so this proves nothing")
 
 
-def back_unattended(what, seconds, since):
+def back_after_restart(what, seconds, since):
     until(what, server, seconds)
     not_opened()
     print(f"  after {time.time() - since:.0f} s, with LocalAdb never opened", flush=True)
@@ -93,7 +93,7 @@ until("the page says it is ready", shows("Ready for the next restart"), 30)
 if switch().get("checked") != "true":
     fail("Start on boot is not on by default")
 since = restart()
-back_unattended("Shizuku runs after a restart", 240, since)
+back_after_restart("Shizuku runs after a restart", 240, since)
 open_start_page()
 until("the page tells what came of the restart", shows("Since the last restart: Shizuku came back at"), 20)
 
@@ -109,8 +109,9 @@ shell("am", "kill", PKG)
 shell("kill", healthy)
 until("the server is gone", lambda: not server(), 20)
 run_check()
-since = time.time()
-back_unattended("the background check starts Shizuku again", 120, since)
+until("the background check starts Shizuku again", server, 120)
+if PKG in "".join(re.findall(r"topResumedActivity=.*", shell("dumpsys", "activity", "activities"))):
+    fail("LocalAdb's screen was in front, so this proves nothing")
 
 part("Restart with the switch off")
 open_start_page()
@@ -163,5 +164,5 @@ if server():
     fail("Shizuku started without Wi-Fi, so this proves nothing")
 print("  without Wi-Fi: Wireless debugging is", shell("settings", "get", "global", "adb_wifi_enabled"))
 shell("svc", "wifi", "enable")
-back_unattended("Shizuku runs once Wi-Fi arrives after the restart", 240, time.time())
+back_after_restart("Shizuku runs once Wi-Fi arrives after the restart", 240, time.time())
 print("PASS: restart test")
