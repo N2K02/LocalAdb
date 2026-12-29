@@ -14,8 +14,7 @@ def labels():
 def fail(reason):
     print("  shows:", " | ".join(labels()))
     print(ui.adb("shell", "ps", "-A", "-o", "USER,PID,ARGS", check=False)[-2500:])
-    print(ui.adb("logcat", "-d", "-v", "brief", "-t", "600", check=False)[-16000:])
-    print(ui.adb("shell", "dumpsys", "jobscheduler", PKG, check=False)[:5000])
+    print(ui.adb("logcat", "-d", "-v", "brief", "-t", "1500", check=False)[-40000:])
     raise SystemExit(f"::error::Live ADB test: {reason}")
 
 

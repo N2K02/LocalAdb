@@ -69,14 +69,18 @@ def close_app():
 
 
 def run_check():
-    """Makes Android run the app's 15-minute check now."""
-    jobs = re.findall(rf"JOB #u0a\d+/(\d+): \S+ {re.escape(PKG)}/\S*SystemJobService",
-                      shell("dumpsys", "jobscheduler", PKG))
+    """Lets a quarter of an hour pass on the emulator's clock, then has Android run the check."""
+    shell("settings", "put", "global", "auto_time", "0")
+    later = int(shell("date", "+%s", check=True)) + 16 * 60
+    shell("su", "0", "date", f"@{later}", check=True)
+    held = shell("dumpsys", "jobscheduler")
+    jobs = set(re.findall(rf"JOB (?:(\S+):|#)u\d+a\d+/(\d+): .*{re.escape(PKG)}/\S*SystemJobService", held))
     if not jobs:
-        print(shell("dumpsys", "jobscheduler", PKG)[:4000])
+        print("\n".join(line for line in held.splitlines() if "JOB " in line or PKG in line)[:6000])
         fail("Android holds no background check for LocalAdb")
-    for job in dict.fromkeys(jobs):
-        shell("cmd", "jobscheduler", "run", "-f", PKG, job)
+    for namespace, job in jobs:
+        where = ["-n", namespace] if namespace else []
+        print("  ran job", job, shell("cmd", "jobscheduler", "run", "-f", *where, PKG, job), flush=True)
 
 
 def part(title):
