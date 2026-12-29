@@ -44,11 +44,11 @@ class AdbRecoveryWorker(context: Context, params: WorkerParameters): CoroutineWo
     private suspend fun afterRestart(app: Context): Result {
         // Give the Android debugging stack time to initialize after unlock.
         delay(3_000)
-        val outcome = UnattendedRecovery.run(app, UnattendedRecovery.BUDGET_MS)
+        val outcome = UnattendedRecovery.run(app, UnattendedRecovery.BUDGET_MS, patient = true)
         Log.i(TAG, "Start on boot: $outcome, attempt ${runAttemptCount + 1}")
         val again = AdbWorkerStartPolicy.tryBootAgain(outcome, runAttemptCount)
         if (inputData.getBoolean(RESTARTED_KEY, false)) StartupReport.record(app, outcome, again)
-        if (outcome == UnattendedRecovery.Outcome.READY) StartupReport.setMisses(app, 0)
+        StartupReport.setMisses(app, AdbWorkerStartPolicy.missesAfter(outcome, 0))
         return if (again) Result.retry() else Result.success()
     }
 
@@ -56,10 +56,10 @@ class AdbRecoveryWorker(context: Context, params: WorkerParameters): CoroutineWo
         val misses = StartupReport.misses(app)
         val outcome = if (MissedRecovery.due(misses))
             UnattendedRecovery.run(app, UnattendedRecovery.CHECK_BUDGET_MS)
-        else UnattendedRecovery.Outcome.GAVE_UP
+        else RecoveryLoop.Outcome.GAVE_UP
         StartupReport.setMisses(app, AdbWorkerStartPolicy.missesAfter(outcome, misses))
-        if (outcome == UnattendedRecovery.Outcome.READY) StartupReport.recordLateSuccess(app)
-        else Log.i(TAG, "Background check: $outcome")
+        StartupReport.recordLate(app, outcome)
+        if (outcome != RecoveryLoop.Outcome.READY) Log.i(TAG, "Background check: $outcome")
         return Result.success()
     }
 
@@ -134,31 +134,5 @@ class AdbBootReceiver : BroadcastReceiver() {
             Intent.ACTION_MY_PACKAGE_REPLACED ->
                 AdbRecoveryWorker.onBoot(context.applicationContext, restarted = false)
         }
-    }
-}
-
-/** Pure policy: disabling periodic health monitoring must not disable boot startup. */
-internal object AdbWorkerStartPolicy {
-    const val BOOT_ATTEMPTS = 5
-
-    fun shouldStart(bootRequest: Boolean, watchdogEnabled: Boolean): Boolean =
-        bootRequest || watchdogEnabled
-
-    /**
-     * As in the other N2K02 apps, the switch opts back in after a restart, even after Quit.
-     * An app update keeps things as they were: Quit stays Quit.
-     */
-    fun bootStarts(startOnBoot: Boolean, restarted: Boolean, quit: Boolean): Boolean =
-        startOnBoot && (restarted || !quit)
-
-    /** Only a run that ran out of time is worth repeating; the 15-minute check follows later. */
-    fun tryBootAgain(outcome: UnattendedRecovery.Outcome, earlierAttempts: Int): Boolean =
-        outcome == UnattendedRecovery.Outcome.GAVE_UP && earlierAttempts + 1 < BOOT_ATTEMPTS
-
-    fun missesAfter(outcome: UnattendedRecovery.Outcome, misses: Int): Int = when (outcome) {
-        UnattendedRecovery.Outcome.READY -> 0
-        UnattendedRecovery.Outcome.GAVE_UP -> misses + 1
-        // Ends at once, so it costs too little to slow down.
-        UnattendedRecovery.Outcome.NO_ROUTE, UnattendedRecovery.Outcome.STOPPED -> misses
     }
 }

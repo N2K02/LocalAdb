@@ -45,13 +45,6 @@ class AdbPolicyTest {
         assertEquals(RestorePolicy.Decision.USER_DISABLED, RestorePolicy.decide(ready().copy(verifiedBoot = -1)))
         assertEquals(RestorePolicy.Decision.USER_DISABLED, RestorePolicy.decide(ready().copy(currentBoot = -1)))
     }
-    @Test fun androidDroppingTheSettingIsRetriedAFewTimesThenRespected() {
-        assertEquals(RestorePolicy.Decision.RESTORE, RestorePolicy.decide(ready().copy(restoresThisBoot = 2)))
-        assertEquals(RestorePolicy.Decision.USER_DISABLED,
-            RestorePolicy.decide(ready().copy(restoresThisBoot = RestorePolicy.MAX_RESTORES)))
-        assertEquals(RestorePolicy.Decision.ALREADY_ON,
-            RestorePolicy.decide(ready().copy(restoresThisBoot = 9, wirelessEnabled = true)))
-    }
     @Test fun startOnBootAndWirelessRestoreAreOneChoice() {
         val both = listOf(AdbSettings.Option.START_ON_BOOT, AdbSettings.Option.RESTORE_AFTER_RESTART)
         both.forEach { assertEquals(both, AdbSettings.changedTogether(it)) }

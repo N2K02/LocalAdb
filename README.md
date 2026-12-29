@@ -111,6 +111,10 @@ retry interval to avoid reconnect loops. While LocalAdb is closed, Android
 freezes its process soon after a job ends, so every background job stays in
 `UnattendedRecovery.run` until Shizuku answers, no ADB listener can exist, or
 its time is up. A server that already answers is never restarted by a check.
+After a restart a late Wi-Fi or Wireless debugging is waited for, and Android
+switching the setting off again is answered six times over five minutes. Only
+Shizuku's own answer counts as Shizuku being back; a connected ADB with Shizuku
+stopped by hand is reported as exactly that.
 
 When server startup fails, Home exposes **Show server diagnostics**
 with bounded excerpts from the native starter output, staged APK metadata and

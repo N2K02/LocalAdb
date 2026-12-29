@@ -61,6 +61,30 @@ def switch():
     return found[0]
 
 
+def on_home(button):
+    """Presses a button of the Shizuku card, which starts collapsed."""
+    ui.adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity")
+    ui.tap(ui.wait_for("Home"))
+    until("Home shows a verified ADB", shows("Authorized ADB shell"), 60)
+    expand = ui.wait_for("Expand Shizuku server", 5)
+    if expand is not None:
+        ui.tap(expand)
+    for _ in range(5):
+        found = ui.find(button)
+        if found is not None and found.get("text") == button:
+            ui.tap(found)
+            return
+        ui.scroll()
+    fail(f"the {button} button was not found on Home")
+
+
+def drop_wireless_debugging(seconds):
+    """Android switches it off again while Wi-Fi settles; here that lasts longer than usual."""
+    end = time.time() + seconds
+    while time.time() < end:
+        shell("for i in $(seq 40); do settings put global adb_wifi_enabled 0; sleep 0.2; done")
+
+
 def close_app():
     shell("input", "keyevent", "KEYCODE_HOME")
     time.sleep(2)
@@ -83,6 +107,17 @@ def run_check():
         print("  ran job", job, shell("cmd", "jobscheduler", "run", "-f", *where, PKG, job), flush=True)
 
 
+def become(command, uid):
+    """Switches the emulator's shell user. ADB restarts for it and may refuse a request meanwhile."""
+    end = time.time() + 60
+    while time.time() < end:
+        ui.adb(command, check=False)
+        time.sleep(3)
+        if shell("id", "-u") == uid:
+            return
+    fail(f"adb {command} did not take effect")
+
+
 def part(title):
     print(f"== {title}", flush=True)
 
@@ -97,7 +132,7 @@ until("Quit stops Shizuku", lambda: not server(), 40)
 since = restart()
 back_after_restart("Shizuku runs after a restart", 240, since)
 open_start_page()
-until("the page tells what came of the restart", shows("Since the last restart: Shizuku came back at"), 20)
+until("the page tells what came of the restart", shows("Since the last restart: Shizuku was back by"), 20)
 
 part("The server ends without a restart")
 close_app()
@@ -114,6 +149,22 @@ run_check()
 until("the background check starts Shizuku again", server, 120)
 if PKG in "".join(re.findall(r"topResumedActivity=.*", shell("dumpsys", "activity", "activities"))):
     fail("LocalAdb's screen was in front, so this proves nothing")
+
+part("Shizuku stopped by hand, then a restart")
+on_home("Stop")
+until("Stop ends Shizuku", lambda: not server(), 40)
+close_app()
+restart()
+time.sleep(60)
+if server():
+    fail("a restart started the Shizuku the user had stopped")
+not_opened()
+open_start_page()
+until("a connected ADB is reported as ADB only", shows("Since the last restart: ADB was back by"), 20)
+if any("Shizuku was back" in text for text in labels()):
+    fail("Shizuku is reported as back although it is stopped")
+on_home("Restart")
+until("Restart on Home runs Shizuku again", server, 60)
 
 part("Restart with the switch off")
 open_start_page()
@@ -132,18 +183,14 @@ until("the page is ready again", shows("Ready for the next restart"), 40)
 
 part("Only Wireless debugging, and Wi-Fi comes late")
 close_app()
-ui.adb("root")
-ui.adb("wait-for-device")
-time.sleep(3)
+become("root", "0")
 shell("am", "force-stop", PKG)
 options = re.sub(r'\s*<boolean name="tcp_5555"[^>]*/>', "", shell("cat", PREFS, check=True))
 if "</map>" not in options:
     fail("the app's options could not be read")
 options = options.replace("</map>", '<boolean name="tcp_5555" value="false" /></map>')
 shell(f"cat > {PREFS} <<'X'\n{options}\nX", check=True)
-ui.adb("unroot")
-ui.adb("wait-for-device")
-time.sleep(3)
+become("unroot", "2000")
 shell("settings", "put", "global", "adb_wifi_enabled", "1")
 for _ in range(8):
     time.sleep(1)
@@ -167,4 +214,12 @@ if server():
 print("  without Wi-Fi: Wireless debugging is", shell("settings", "get", "global", "adb_wifi_enabled"))
 shell("svc", "wifi", "enable")
 back_after_restart("Shizuku runs once Wi-Fi arrives after the restart", 240, time.time())
+
+part("Wireless debugging drops out for over a minute after a restart")
+close_app()
+since = restart()
+drop_wireless_debugging(70)
+if server():
+    fail("Shizuku started while Wireless debugging was held off, so this proves nothing")
+back_after_restart("Shizuku runs once Wireless debugging holds", 240, since)
 print("PASS: restart test")

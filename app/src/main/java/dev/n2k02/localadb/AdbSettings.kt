@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 
 /** Only a verified, user-authorized Android shell session may change debugging settings. */
@@ -49,11 +50,16 @@ internal object AdbSettings {
 
     private const val RESTORED_BOOT = "wireless_restored_boot"
     private const val RESTORED_COUNT = "wireless_restored_count"
+    private const val RESTORED_AT = "wireless_restored_uptime"
     private fun restoresThisBoot(context: Context): Int =
         if (prefs(context).getInt(RESTORED_BOOT, -1) == boot(context)) prefs(context).getInt(RESTORED_COUNT, 0) else 0
+    private fun sinceLastRestore(context: Context): Long =
+        if (restoresThisBoot(context) == 0) Long.MAX_VALUE
+        else (SystemClock.elapsedRealtime() - prefs(context).getLong(RESTORED_AT, 0L)).coerceAtLeast(0L)
     fun countRestore(context: Context) {
         val count = restoresThisBoot(context) + 1
-        prefs(context).edit().putInt(RESTORED_BOOT, boot(context)).putInt(RESTORED_COUNT, count).apply()
+        prefs(context).edit().putInt(RESTORED_BOOT, boot(context)).putInt(RESTORED_COUNT, count)
+            .putLong(RESTORED_AT, SystemClock.elapsedRealtime()).apply()
     }
     private const val FOREGROUND_BOOT = "last_foreground_boot"
 
@@ -117,32 +123,9 @@ internal object AdbSettings {
             wirelessEnabled = enabled,
             currentBoot = boot(context),
             verifiedBoot = prefs(context).getInt(LAST_BOOT, -1),
-            restoresThisBoot = restoresThisBoot(context)
+            restoresThisBoot = restoresThisBoot(context),
+            sinceLastRestoreMs = sinceLastRestore(context)
         ))
-    }
-}
-
-internal object RestorePolicy {
-    enum class Decision { NOT_ENABLED, NOT_PAIRED, STOPPED, UNSUPPORTED, NO_PERMISSION, NO_WIFI, ALREADY_ON, USER_DISABLED, RESTORE }
-    data class Input(
-        val optedIn: Boolean, val paired: Boolean, val stopped: Boolean,
-        val supported: Boolean, val permission: Boolean, val wifiConnected: Boolean,
-        val wirelessEnabled: Boolean, val currentBoot: Int, val verifiedBoot: Int,
-        val restoresThisBoot: Int = 0
-    )
-    /** Android drops the setting when Wi-Fi is not settled yet. After this many it is the user's off. */
-    const val MAX_RESTORES = 3
-    fun decide(i: Input): Decision = when {
-        !i.optedIn -> Decision.NOT_ENABLED
-        !i.paired -> Decision.NOT_PAIRED
-        i.stopped -> Decision.STOPPED
-        !i.supported -> Decision.UNSUPPORTED
-        !i.permission -> Decision.NO_PERMISSION
-        !i.wifiConnected -> Decision.NO_WIFI
-        i.wirelessEnabled -> Decision.ALREADY_ON
-        i.currentBoot < 0 || i.verifiedBoot < 0 || i.currentBoot == i.verifiedBoot -> Decision.USER_DISABLED
-        i.restoresThisBoot >= MAX_RESTORES -> Decision.USER_DISABLED
-        else -> Decision.RESTORE
     }
 }
 
