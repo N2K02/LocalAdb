@@ -87,6 +87,18 @@ def scroll():
     time.sleep(1)
 
 
+def input_report():
+    """Why a tap or key may not have arrived: who had the focus, what Android dropped, and how busy the phone was."""
+    pattern = re.compile(r"InputDispatcher|ANR|not responding|Choreographer|Skipped|START u0|WM_|InputMethodManager.*W |lowmemory|Killing|localadb")
+    log = [l for l in adb("logcat", "-d", "-v", "time", check=False).splitlines() if pattern.search(l)]
+    focus = [l.strip() for l in adb("shell", "dumpsys", "window", check=False).splitlines()
+             if re.search(r"mCurrentFocus|mFocusedApp|mInputMethodTarget|isKeyguardShowing", l)]
+    print("  load:", adb("shell", "cat", "/proc/loadavg", check=False).strip())
+    print("  busiest:", *adb("shell", "top", "-b", "-n", "1", "-m", "6", check=False).splitlines()[-6:], sep="\n    ")
+    print("  focus:", *focus, sep="\n    ")
+    print("  log:", *log[-120:], sep="\n    ", flush=True)
+
+
 def main():
     package, steps = sys.argv[1], pathlib.Path(sys.argv[2]).read_text().splitlines()
     out = pathlib.Path("ui-tour")
@@ -99,6 +111,7 @@ def main():
     def fail(reason):
         shot("failure")
         seen = [n.get("text") or n.get("content-desc") for n in nodes()]
+        input_report()
         (out / "crash.txt").write_text(adb("logcat", "-d", "-b", "crash", check=False))
         raise SystemExit(f"::error::UI tour: {reason}. On screen: {[s for s in seen if s][:40]}")
 
