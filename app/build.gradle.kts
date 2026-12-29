@@ -38,7 +38,7 @@ android {
 }
 dependencies {
     implementation("dev.n2k02:theme:0.1.20")
-    implementation("dev.n2k02:updater:0.1.46")
+    implementation("dev.n2k02:updater:0.1.49")
     implementation("dev.n2k02:adb-core:0.1.8")
     implementation("androidx.compose.material3:material3:1.6.0-alpha01")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
