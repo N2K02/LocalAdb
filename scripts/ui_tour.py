@@ -45,6 +45,10 @@ def find(text):
     return (exact or hits or [None])[-1]
 
 
+def focused():
+    return next((n for n in nodes() if n.get("focused") == "true" and n.get("class") == "android.widget.EditText"), None)
+
+
 def wait_for(text, seconds=12):
     end = time.time() + seconds
     while True:
@@ -58,6 +62,22 @@ def tap(node):
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
     adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
     time.sleep(1)
+
+
+def type_text(value):
+    """Keys sent before the field has the focus, or while the keyboard is still opening, get lost: check and retry."""
+    for _ in range(8):
+        field = focused()
+        if field is None:
+            time.sleep(1)
+            continue
+        adb("shell", "input", "text", value.replace(" ", "%s"))
+        time.sleep(1)
+        typed = (focused() or field).get("text", "")
+        if typed == value:
+            return True
+        adb("shell", "input", "keyevent", "KEYCODE_MOVE_END", *["KEYCODE_DEL"] * len(typed))
+    return False
 
 
 def scroll():
@@ -107,8 +127,8 @@ def main():
             if find(value) is not None:
                 fail(f"'{value}' should not be shown")
         elif action == "type":
-            adb("shell", "input", "text", value.replace(" ", "%s"))
-            time.sleep(1)
+            if not type_text(value):
+                fail(f"could not type '{value}'")
         elif action == "back":
             adb("shell", "input", "keyevent", "KEYCODE_BACK")
             time.sleep(1)
