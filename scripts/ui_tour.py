@@ -73,7 +73,9 @@ def type_text(value):
             continue
         adb("shell", "input", "text", value.replace(" ", "%s"))
         time.sleep(1)
-        typed = (focused() or field).get("text", "")
+        # An element without children counts as false, so compare with None.
+        after = focused()
+        typed = (field if after is None else after).get("text", "")
         if typed == value:
             return True
         adb("shell", "input", "keyevent", "KEYCODE_MOVE_END", *["KEYCODE_DEL"] * len(typed))
