@@ -15,8 +15,8 @@ def run(command):
     if field is None:
         fail("the command field was not found")
     ui.tap(field)
-    ui.adb("shell", "input", "text", command.replace(" ", "%s"))
-    time.sleep(1)
+    if not ui.type_text(command):
+        fail(f"could not type '{command}'")
     ui.tap(ui.wait_for("Execute command"))
 
 

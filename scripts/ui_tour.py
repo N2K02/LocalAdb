@@ -45,6 +45,10 @@ def find(text):
     return (exact or hits or [None])[-1]
 
 
+def focused():
+    return next((n for n in nodes() if n.get("focused") == "true" and n.get("class") == "android.widget.EditText"), None)
+
+
 def wait_for(text, seconds=12):
     end = time.time() + seconds
     while True:
@@ -60,11 +64,41 @@ def tap(node):
     time.sleep(1)
 
 
+def type_text(value):
+    """Keys sent before the field has the focus, or while the keyboard is still opening, get lost: check and retry."""
+    for _ in range(8):
+        field = focused()
+        if field is None:
+            time.sleep(1)
+            continue
+        adb("shell", "input", "text", value.replace(" ", "%s"))
+        time.sleep(1)
+        # An element without children counts as false, so compare with None.
+        after = focused()
+        typed = (field if after is None else after).get("text", "")
+        if typed == value:
+            return True
+        adb("shell", "input", "keyevent", "KEYCODE_MOVE_END", *["KEYCODE_DEL"] * len(typed))
+    return False
+
+
 def scroll():
     width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
     x = str(width // 2)
     adb("shell", "input", "swipe", x, str(height * 2 // 3), x, str(height * 3 // 8), "300")
     time.sleep(1)
+
+
+def input_report():
+    """Why a tap or key may not have arrived: who had the focus, what Android dropped, and how busy the phone was."""
+    pattern = re.compile(r"InputDispatcher|ANR|not responding|Choreographer|Skipped|START u0|WM_|InputMethodManager.*W |lowmemory|Killing|localadb")
+    log = [l for l in adb("logcat", "-d", "-v", "time", check=False).splitlines() if pattern.search(l)]
+    focus = [l.strip() for l in adb("shell", "dumpsys", "window", check=False).splitlines()
+             if re.search(r"mCurrentFocus|mFocusedApp|mInputMethodTarget|isKeyguardShowing", l)]
+    print("  load:", adb("shell", "cat", "/proc/loadavg", check=False).strip())
+    print("  busiest:", *adb("shell", "top", "-b", "-n", "1", "-m", "6", check=False).splitlines()[-6:], sep="\n    ")
+    print("  focus:", *focus, sep="\n    ")
+    print("  log:", *log[-120:], sep="\n    ", flush=True)
 
 
 def main():
@@ -79,6 +113,7 @@ def main():
     def fail(reason):
         shot("failure")
         seen = [n.get("text") or n.get("content-desc") for n in nodes()]
+        input_report()
         (out / "crash.txt").write_text(adb("logcat", "-d", "-b", "crash", check=False))
         raise SystemExit(f"::error::UI tour: {reason}. On screen: {[s for s in seen if s][:40]}")
 
@@ -107,8 +142,8 @@ def main():
             if find(value) is not None:
                 fail(f"'{value}' should not be shown")
         elif action == "type":
-            adb("shell", "input", "text", value.replace(" ", "%s"))
-            time.sleep(1)
+            if not type_text(value):
+                fail(f"could not type '{value}'")
         elif action == "back":
             adb("shell", "input", "keyevent", "KEYCODE_BACK")
             time.sleep(1)
