@@ -5,43 +5,7 @@ import re
 import time
 
 import ui_tour as ui
-
-PKG = "dev.n2k02.localadb"
-SERVER = "shizuku_server"
-
-
-def labels():
-    return [t for n in ui.nodes() if (t := n.get("text") or n.get("content-desc"))]
-
-
-def fail(reason):
-    print("  shows:", " | ".join(labels()))
-    print(ui.adb("shell", "ps", "-A", "-o", "USER,PID,ARGS", check=False)[-2500:])
-    print(ui.adb("logcat", "-d", "-v", "brief", "-t", "400", check=False)[-12000:])
-    raise SystemExit(f"::error::Live ADB test: {reason}")
-
-
-def until(what, check, seconds):
-    end = time.time() + seconds
-    while time.time() < end:
-        dialog = [n for n in ui.nodes() if (n.get("text") or "").startswith("Allow USB debugging")]
-        if dialog:
-            ui.tap(ui.find("Allow"))
-        if check():
-            print("OK:", what, flush=True)
-            return
-        time.sleep(1.5)
-    fail(what + " did not happen")
-
-
-def shows(part):
-    return lambda: any(part in t for t in labels())
-
-
-def server():
-    return SERVER in ui.adb("shell", "ps", "-A", "-o", "NAME", check=False) or \
-        SERVER in ui.adb("shell", "ps", "-A", "-o", "ARGS", check=False)
-
+from live_adb_tools import PKG, fail, labels, server, shows, until
 
 def run(command):
     clear = ui.find("Clear command")

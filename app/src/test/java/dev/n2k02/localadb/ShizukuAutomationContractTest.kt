@@ -24,7 +24,7 @@ class ShizukuAutomationContractTest {
         assertTrue(receiver.indexOf("ShizukuIntentAccess.authorized(context, supplied)") <
             receiver.indexOf("AdbRecoveryWorker.onAutomationStart("))
         val worker = File("src/main/java/dev/n2k02/localadb/AdbRecoveryWorker.kt").readText()
-        assertTrue(worker.contains("withTimeoutOrNull(AUTOMATION_WAIT_MS)"))
+        assertTrue(worker.contains("UnattendedRecovery.run(app, AUTOMATION_WAIT_MS, askedByUser = true)"))
         assertTrue(worker.contains("cancelUniqueWork(AUTOMATION)"))
         val manager = File("src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt").readText()
         val stop = manager.substringAfter("@Synchronized fun stop(").substringBefore("fun restart(")

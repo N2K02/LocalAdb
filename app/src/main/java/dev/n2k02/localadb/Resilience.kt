@@ -11,7 +11,6 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import java.time.Duration
 
 /**
@@ -83,18 +82,7 @@ class UsbDebuggingWatch(context: Context, params: WorkerParameters) : CoroutineW
                 val changed = Settings.Global.putInt(app.contentResolver, Resilience.ADB_ENABLED, 1)
                 if (!changed || readUsbDebugging(app) != true) Log.w(TAG, "USB debugging restore not verified")
             }
-            AdbEngine.start(app)
-            val adb = SharedAdbHostAdapter.core(app)
-            if (AdbdRestartGuard.mayRetry(adb.state.value.connected, NativeShizukuManager.serving(app)) &&
-                adb.retry(auto = true)) {
-                // onVerifiedShell starts Shizuku asynchronously; keep this run
-                // (and so the process) alive until it answers, bounded.
-                repeat(30) {
-                    if (NativeShizukuManager.serving(app)) return Result.success()
-                    NativeShizukuManager.maybeRecover(app)
-                    delay(2_000)
-                }
-            }
+            UnattendedRecovery.run(app, UnattendedRecovery.CHECK_BUDGET_MS)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

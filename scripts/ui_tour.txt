@@ -17,12 +17,16 @@ shot 3-saved
 tap Settings
 expect ADB connection
 shot 4-settings
+tap Start on boot
+expect After your phone restarts
+shot 5-start-on-boot
+tap Back
 tap Updates
 expect Back
-shot 5-updates
+shot 6-updates
 tap Back
 expect ADB connection
 tap Apps
 wait 2
-shot 6-apps
+shot 7-apps
 tap Home

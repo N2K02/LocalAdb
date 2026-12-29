@@ -2,6 +2,7 @@ package dev.n2k02.localadb
 
 import android.Manifest
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
@@ -17,11 +18,43 @@ internal object AdbSettings {
     private const val STOPPED = "user_quit"
 
     private fun key(option: Option) = option.name.lowercase()
-    private fun defaults(option: Option) = option != Option.RESTORE_AFTER_RESTART
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(NAME, Context.MODE_PRIVATE)
-    fun get(context: Context, option: Option) = prefs(context).getBoolean(key(option), defaults(option))
-    fun set(context: Context, option: Option, enabled: Boolean) =
-        prefs(context).edit().putBoolean(key(option), enabled).apply()
+    private fun stored(context: Context, option: Option) = prefs(context).getBoolean(key(option), true)
+    fun get(context: Context, option: Option): Boolean = when (option) {
+        Option.RESTORE_AFTER_RESTART -> restoresWireless(
+            startOnBoot = stored(context, Option.START_ON_BOOT), storedChoice = stored(context, option))
+        else -> stored(context, option)
+    }
+
+    /** Start on boot is one choice: without Wireless debugging it could never reach ADB. */
+    fun set(context: Context, option: Option, enabled: Boolean) {
+        val edit = prefs(context).edit()
+        changedTogether(option).forEach { edit.putBoolean(key(it), enabled) }
+        edit.apply()
+    }
+
+    internal fun changedTogether(option: Option): List<Option> = when (option) {
+        Option.START_ON_BOOT, Option.RESTORE_AFTER_RESTART ->
+            listOf(Option.START_ON_BOOT, Option.RESTORE_AFTER_RESTART)
+        else -> listOf(option)
+    }
+
+    /** An "off" chosen while these were two switches holds until the user changes the one switch. */
+    internal fun restoresWireless(startOnBoot: Boolean, storedChoice: Boolean) = startOnBoot && storedChoice
+
+    fun onOptionsChanged(context: Context, listener: SharedPreferences.OnSharedPreferenceChangeListener) =
+        prefs(context).registerOnSharedPreferenceChangeListener(listener)
+    fun removeOptionsListener(context: Context, listener: SharedPreferences.OnSharedPreferenceChangeListener) =
+        prefs(context).unregisterOnSharedPreferenceChangeListener(listener)
+
+    private const val RESTORED_BOOT = "wireless_restored_boot"
+    private const val RESTORED_COUNT = "wireless_restored_count"
+    private fun restoresThisBoot(context: Context): Int =
+        if (prefs(context).getInt(RESTORED_BOOT, -1) == boot(context)) prefs(context).getInt(RESTORED_COUNT, 0) else 0
+    fun countRestore(context: Context) {
+        val count = restoresThisBoot(context) + 1
+        prefs(context).edit().putInt(RESTORED_BOOT, boot(context)).putInt(RESTORED_COUNT, count).apply()
+    }
     private const val FOREGROUND_BOOT = "last_foreground_boot"
 
     /** A persisted watchdog cannot start ADB after reboot when boot start is OFF.
@@ -83,7 +116,8 @@ internal object AdbSettings {
             wifiConnected = wifiConnected,
             wirelessEnabled = enabled,
             currentBoot = boot(context),
-            verifiedBoot = prefs(context).getInt(LAST_BOOT, -1)
+            verifiedBoot = prefs(context).getInt(LAST_BOOT, -1),
+            restoresThisBoot = restoresThisBoot(context)
         ))
     }
 }
@@ -93,8 +127,11 @@ internal object RestorePolicy {
     data class Input(
         val optedIn: Boolean, val paired: Boolean, val stopped: Boolean,
         val supported: Boolean, val permission: Boolean, val wifiConnected: Boolean,
-        val wirelessEnabled: Boolean, val currentBoot: Int, val verifiedBoot: Int
+        val wirelessEnabled: Boolean, val currentBoot: Int, val verifiedBoot: Int,
+        val restoresThisBoot: Int = 0
     )
+    /** Android drops the setting when Wi-Fi is not settled yet. After this many it is the user's off. */
+    const val MAX_RESTORES = 3
     fun decide(i: Input): Decision = when {
         !i.optedIn -> Decision.NOT_ENABLED
         !i.paired -> Decision.NOT_PAIRED
@@ -104,6 +141,7 @@ internal object RestorePolicy {
         !i.wifiConnected -> Decision.NO_WIFI
         i.wirelessEnabled -> Decision.ALREADY_ON
         i.currentBoot < 0 || i.verifiedBoot < 0 || i.currentBoot == i.verifiedBoot -> Decision.USER_DISABLED
+        i.restoresThisBoot >= MAX_RESTORES -> Decision.USER_DISABLED
         else -> Decision.RESTORE
     }
 }
