@@ -87,8 +87,10 @@ class AdbRecoveryWorker(context: Context, params: WorkerParameters): CoroutineWo
          * costs nothing. An app update leaves TCP/5555 running and can use any network.
          */
         fun onBoot(context: Context, restarted: Boolean) {
-            if (!AdbSettings.get(context, AdbSettings.Option.START_ON_BOOT) ||
-                AdbSettings.stopped(context)) return
+            val startOnBoot = AdbSettings.get(context, AdbSettings.Option.START_ON_BOOT)
+            if (!AdbWorkerStartPolicy.bootStarts(startOnBoot, restarted, AdbSettings.stopped(context))) return
+            if (restarted) AdbSettings.setStopped(context, false)
+            schedule(context)
             StartupReport.setMisses(context, 0)
             if (restarted) StartupReport.waiting(context)
             val data = Data.Builder().putBoolean(BOOT_KEY, true)
@@ -141,6 +143,13 @@ internal object AdbWorkerStartPolicy {
 
     fun shouldStart(bootRequest: Boolean, watchdogEnabled: Boolean): Boolean =
         bootRequest || watchdogEnabled
+
+    /**
+     * As in the other N2K02 apps, the switch opts back in after a restart, even after Quit.
+     * An app update keeps things as they were: Quit stays Quit.
+     */
+    fun bootStarts(startOnBoot: Boolean, restarted: Boolean, quit: Boolean): Boolean =
+        startOnBoot && (restarted || !quit)
 
     /** Only a run that ran out of time is worth repeating; the 15-minute check follows later. */
     fun tryBootAgain(outcome: UnattendedRecovery.Outcome, earlierAttempts: Int): Boolean =

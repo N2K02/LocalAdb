@@ -54,7 +54,7 @@ header and VRec-style Home status cards.
 - **Settings > ADB connection**: pairing, watchdog, boot/reboot restore,
   TCP/5555. This remains a submenu; the console is the main Adb tab.
 - **Settings > Start on boot**: one switch, on by default. After a restart and
-  the first unlock, Android holds the work until Wi-Fi connects; LocalAdb then
+  the first unlock, also after Quit, Android holds the work until Wi-Fi connects; LocalAdb then
   turns Wireless debugging back on, connects and starts Shizuku without being
   opened. The page says what would stop that and what came of the last restart.
   "Restore after restart" under ADB connection is the same choice.

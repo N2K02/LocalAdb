@@ -86,7 +86,7 @@ internal object StartupText {
         if (on) "Shizuku starts by itself after a restart" else "Open LocalAdb after a restart"
 
     const val DETAIL = "After your phone restarts and you unlock it, turn Wireless debugging back on " +
-        "and start ADB and Shizuku as soon as Wi-Fi connects."
+        "and start ADB and Shizuku as soon as Wi-Fi connects, also when you had quit LocalAdb."
 
     /** The first thing that would stop it, or that nothing does. */
     fun ready(f: Facts): Pair<Boolean, String> = when {

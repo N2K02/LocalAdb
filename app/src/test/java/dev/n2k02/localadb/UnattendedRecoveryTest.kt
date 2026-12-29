@@ -126,6 +126,16 @@ class UnattendedRecoveryTest {
         }
     }
 
+    @Test fun aRestartStartsAgainAfterQuitButAnUpdateDoesNot() {
+        assertTrue(AdbWorkerStartPolicy.bootStarts(startOnBoot = true, restarted = true, quit = true))
+        assertTrue(AdbWorkerStartPolicy.bootStarts(startOnBoot = true, restarted = false, quit = false))
+        assertFalse(AdbWorkerStartPolicy.bootStarts(startOnBoot = true, restarted = false, quit = true))
+        assertFalse(AdbWorkerStartPolicy.bootStarts(startOnBoot = false, restarted = true, quit = false))
+        // A Shizuku stopped by hand on Home is a choice of its own and stays stopped.
+        val boot = code("AdbRecoveryWorker.kt").substringAfter("fun onBoot(").substringBefore("fun onAutomationStart(")
+        assertFalse(boot.contains("NativeShizukuManager"))
+    }
+
     @Test fun aCheckThatKeepsFailingSlowsDownAndSuccessResetsIt() {
         assertEquals(listOf(0, 1, 2, 3, 8, 16), (0..16).filter(MissedRecovery::due))
         assertEquals(6, AdbWorkerStartPolicy.missesAfter(Outcome.GAVE_UP, 5))

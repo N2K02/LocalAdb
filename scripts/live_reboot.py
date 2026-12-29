@@ -87,11 +87,13 @@ def part(title):
     print(f"== {title}", flush=True)
 
 
-part("Restart with the switch on")
+part("Quit, then restart with the switch on")
 open_start_page()
 until("the page says it is ready", shows("Ready for the next restart"), 30)
 if switch().get("checked") != "true":
     fail("Start on boot is not on by default")
+ui.tap(ui.find("Quit"))
+until("Quit stops Shizuku", lambda: not server(), 40)
 since = restart()
 back_after_restart("Shizuku runs after a restart", 240, since)
 open_start_page()
