@@ -324,12 +324,19 @@ private fun HomePage(modifier: Modifier) {
                     HomeMetric("Shell", if (shizuku.serviceReady) "2000" else "—",
                         Icons.Rounded.VerifiedUser, Modifier.weight(1f),
                         if (shizuku.serviceReady) DashboardTone.GOOD else DashboardTone.NEUTRAL)
-                    HomeMetric("Clients", appCounts?.first?.toString() ?: "—",
+                    HomeMetric("Eligible apps", appCounts?.first?.toString() ?: "—",
                         Icons.Rounded.Apps, Modifier.weight(1f))
                     HomeMetric("ADB grants", appCounts?.second?.toString() ?: "—",
                         Icons.Rounded.Key, Modifier.weight(1f))
                 }
                 if (shizukuExpanded) {
+                Text("Server engine: bundled Shizuku-Next",
+                    style = MaterialTheme.typography.bodySmall)
+                Text(shizuku.lifecycleBackend, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(shizuku.startDurationMs?.let { "Last verified start: ${it} ms" }
+                    ?: "Start duration unavailable", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // Three compact controls share one row; their full actions remain available.
                 Row(Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

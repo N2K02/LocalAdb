@@ -1,0 +1,122 @@
+package dev.n2k02.localadb
+
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Original Rust scalar lifecycle policy. Existing Android owner/permission,
+ * authenticated UID-2000 transport, Binder and user approval checks remain
+ * authoritative. No native code opens a shell, grants or launches anything.
+ */
+internal object NativeShizukuLifecycle {
+    private const val INVALID = Long.MIN_VALUE
+    internal const val RECOVER = 1
+    internal const val PENDING = 2
+    internal const val PACE = 3
+    internal const val QUEUE_START = 4
+    internal const val BINDER_READY = 5
+    internal const val ADB_RETRY = 6
+    internal const val SAME_ANDROID_USER = 7
+
+    private val used = AtomicBoolean(false)
+    @Volatile private var enabled = try {
+        System.loadLibrary("localadb_shizuku_lifecycle")
+        true
+    } catch (_: LinkageError) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
+    val backendLabel: String
+        get() = if (enabled && used.get()) "Rust lifecycle policy"
+            else "Kotlin lifecycle policy"
+    internal val nativeAvailableForTesting: Boolean get() = enabled && used.get()
+    @JvmStatic private external fun nativeEvaluate(op: Int, flags: Int, a: Long, b: Long): Long
+
+    private fun bit(flags: Int, index: Int) = flags and (1 shl index) != 0
+    private fun mask(value: Boolean, index: Int): Int = if (value) 1 shl index else 0
+
+    // Exact Kotlin fallback follows the same valid-input contract. Unrecognized
+    // results or missing JNI may not authorize anything or change platform gates.
+    internal fun fallback(op: Int, flags: Int, a: Long = 0, b: Long = 0): Long {
+        fun Boolean.number() = if (this) 1L else 0L
+        val nonnegativeInt = 0L..Int.MAX_VALUE.toLong()
+        return when {
+            op == RECOVER && flags and 31.inv() == 0 && a >= 0 && b == 0L ->
+                (bit(flags, 0) && bit(flags, 1) && !bit(flags, 2) &&
+                    !bit(flags, 3) && !bit(flags, 4) && a >= 90_000L).number()
+            op == PENDING && flags and 3.inv() == 0 && a == 0L && b == 0L ->
+                (bit(flags, 0) && !bit(flags, 1)).number()
+            op == PACE && flags and 1.inv() == 0 && a >= 0 && b == 0L ->
+                if (bit(flags, 0)) (a.coerceAtMost(60_000L) * 2).coerceIn(10_000L, 60_000L)
+                else 10_000L
+            op == QUEUE_START && flags and 15.inv() == 0 && a == 0L && b == 0L ->
+                when {
+                    !bit(flags, 0) && (!bit(flags, 1) || bit(flags, 2)) -> 0L
+                    !bit(flags, 0) && bit(flags, 3) -> 1L
+                    else -> 2L
+                }
+            op == BINDER_READY && flags and 1.inv() == 0 &&
+                a in nonnegativeInt && b in nonnegativeInt ->
+                (bit(flags, 0) && a == 2000L && b >= 13L).number()
+            op == ADB_RETRY && flags and 3.inv() == 0 && a == 0L && b == 0L ->
+                (!(bit(flags, 0) && bit(flags, 1))).number()
+            op == SAME_ANDROID_USER && flags == 0 &&
+                a in nonnegativeInt && b in nonnegativeInt ->
+                (a / 100_000 == b / 100_000).number()
+            else -> INVALID
+        }
+    }
+
+    private fun evaluate(op: Int, flags: Int, a: Long = 0, b: Long = 0): Long {
+        val expected = fallback(op, flags, a, b)
+        if (!enabled) return expected
+        return try {
+            val native = nativeEvaluate(op, flags, a, b)
+            if (native == expected) {
+                if (!used.get()) used.set(true)
+                native
+            } else {
+                // Early staged migration is shadow-protected: any discrepancy
+                // disables this process's native policy. Kotlin remains exact.
+                enabled = false
+                expected
+            }
+        } catch (_: LinkageError) {
+            enabled = false
+            expected
+        } catch (_: SecurityException) {
+            enabled = false
+            expected
+        }
+    }
+
+    internal fun evaluateForTesting(op: Int, flags: Int, a: Long = 0, b: Long = 0): Long =
+        evaluate(op, flags, a, b)
+
+    fun shouldRecover(adbVerified: Boolean, auto: Boolean, stopped: Boolean,
+                      busy: Boolean, binderReady: Boolean, elapsedMs: Long): Boolean =
+        evaluate(RECOVER, mask(adbVerified, 0) or mask(auto, 1) or mask(stopped, 2) or mask(busy, 3) or mask(binderReady, 4), elapsedMs) == 1L
+
+    fun keepPending(wanted: Boolean, adbReady: Boolean): Boolean =
+        evaluate(PENDING, mask(wanted, 0) or mask(adbReady, 1)) == 1L
+
+    fun healthPace(current: Long, healthy: Boolean): Long =
+        evaluate(PACE, mask(healthy, 0), current.coerceAtLeast(0))
+
+    enum class QueuePlan { PAUSED, BUSY, QUEUE }
+    fun queuePlan(wanted: Boolean, auto: Boolean, stopped: Boolean, busy: Boolean): QueuePlan =
+        when (evaluate(QUEUE_START, mask(wanted, 0) or mask(auto, 1) or mask(stopped, 2) or mask(busy, 3))) {
+            2L -> QueuePlan.QUEUE
+            1L -> QueuePlan.BUSY
+            else -> QueuePlan.PAUSED
+        }
+
+    fun binderVerified(ping: Boolean, uid: Int, version: Int): Boolean =
+        evaluate(BINDER_READY, mask(ping, 0), uid.toLong(), version.toLong()) == 1L
+
+    fun permitAdbRetry(verified: Boolean, serving: Boolean): Boolean =
+        evaluate(ADB_RETRY, mask(verified, 0) or mask(serving, 1)) == 1L
+
+    fun sameAndroidUser(uid: Int, ownUid: Int): Boolean =
+        evaluate(SAME_ANDROID_USER, 0, uid.toLong(), ownUid.toLong()) == 1L
+}

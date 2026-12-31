@@ -1,4 +1,5 @@
 import java.security.MessageDigest
+import org.gradle.api.tasks.testing.Test
 
 plugins {
     id("com.android.application")
@@ -9,6 +10,8 @@ require(Regex("""\d+\.\d""").matches(appVersion)) { "Version must be one decimal
 val appVersionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull()
     ?: appVersion.split('.').let { it[0].toInt() * 10 + it[1].toInt() }
 val appVersionSuffix = (findProperty("appVersionSuffix") as String?) ?: ""
+
+val generatedShizukuPolicy = layout.buildDirectory.dir("generated/shizuku-policy-jni")
 
 android {
     namespace = "dev.n2k02.localadb"
@@ -33,6 +36,8 @@ android {
     }
     // The library ships stripped, verified JNI bytes; do not re-strip them.
     packaging.jniLibs.keepDebugSymbols += "**/libadb_frame_scan.so"
+    packaging.jniLibs.keepDebugSymbols += "**/liblocaladb_shizuku_lifecycle.so"
+    sourceSets.getByName("main").jniLibs.srcDir(generatedShizukuPolicy.get().asFile)
 
     buildFeatures { compose = true; buildConfig = true; aidl = true }
     compileOptions {
@@ -140,4 +145,27 @@ val verifyAdbCoreArtifact = tasks.register("verifyAdbCoreArtifact") {
 }
 tasks.matching { it.name == "preBuild" || it.name == "check" }.configureEach {
     dependsOn(verifyAdbCoreArtifact)
+}
+
+
+// The Rust lifecycle library adds no Android permissions or dependencies. Build
+// the exact pinned four-ABI library before packaging; no release may omit it.
+val buildShizukuLifecycle = tasks.register<Exec>("buildShizukuLifecycle") {
+    group = "build setup"
+    workingDir = rootProject.projectDir
+    commandLine("bash", "scripts/build-shizuku-policy.sh", generatedShizukuPolicy.get().asFile.absolutePath)
+    inputs.dir(rootProject.file("native/shizuku-lifecycle/src"))
+    inputs.files(rootProject.file("native/shizuku-lifecycle/Cargo.toml"),
+        rootProject.file("native/shizuku-lifecycle/Cargo.lock"),
+        rootProject.file("scripts/build-shizuku-policy.sh"))
+    outputs.dir(generatedShizukuPolicy)
+}
+tasks.matching { it.name == "preBuild" || it.name.endsWith("JniLibFolders") }.configureEach {
+    dependsOn(buildShizukuLifecycle)
+}
+providers.gradleProperty("shizukuHostNativeDir").orNull?.let { directory ->
+    tasks.withType<Test>().configureEach {
+        systemProperty("java.library.path", project.file(directory).absolutePath)
+        systemProperty("localadb.shizuku.native.required", "true")
+    }
 }

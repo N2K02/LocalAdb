@@ -23,3 +23,8 @@
 -keep class * extends androidx.room.RoomDatabase {
     public <init>();
 }
+
+# Original Rust scalar lifecycle JNI; keep exact native entrypoint in release.
+-keepclasseswithmembers,includedescriptorclasses class dev.n2k02.localadb.NativeShizukuLifecycle {
+    native <methods>;
+}

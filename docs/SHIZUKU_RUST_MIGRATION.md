@@ -1,0 +1,128 @@
+# LocalADB native Shizuku migration
+
+**Status: Stage 1 is a native lifecycle foundation, not a replacement Shizuku
+server.** The app identity, permissions, signature, existing consent, ADB
+authorization, embedded payload and external clients remain unchanged. A complete
+native replacement must not be advertised until all compatibility and security
+gates below pass on real devices.
+
+## Verified baseline and boundaries
+
+- LocalADB experimental baseline `c36500dec76d97112080639d544d2b2f922a0d00`:
+  four exact PR workflows green (including actual minified startup, LocalADB
+  console, verified UID 2000, automation, Quit and restart).
+- Bundled Shizuku-Next v14.0.31-next source tag
+  `c97dc7d23c94cee90748128160c4a3366983aa12`, payload SHA-256
+  `f75b8b74727d281f3d7fd242298f676bfb4ee81d2feb5298aa719b05284fa149`.
+  Its API submodule is the Next fork at
+  `59be73fda4b173b36ba06ff58e0c74e98cd112fa`, protocol server 13 / patch 6.
+  The separately consumed Android client API/provider is 13.1.5. APK version
+  14 does **not** mean API 14.
+- The existing native Next starter, ART server, Rish module and provider remain
+  pinned and checksum-verified in this stage. See THIRD_PARTY_NOTICES.md.
+- Framework manager permission ownership and actual grants are checked by
+  Android, Binder proof is live and UID 2000, and the ADB transport requires a
+  fresh authorized shell. No native function can start a process, send a Binder
+  transaction, read credentials, grant a permission, access another app's data,
+  or perform a shell command. No root, private Binder driver, SELinux policy
+  changes, impersonation or widened permission surface.
+- The upstream Shizuku README explicitly restricts use of its official app name,
+  application ID and manager permission namespace, while code is Apache-2.0.
+  The current LocalADB compatibility configuration already uses the shared
+  permission namespace with one owner; this stage adds no such declaration.
+  Do not assume a derivative can reproduce every legacy discovery or permission
+  identity. Clarify redistribution/namespace permission before a new compatible
+  broker is shipped, or use the distinct N2K02 namespace with opt-in client
+  adapters. Never remove or impersonate another manager automatically.
+
+Public reference material (reviewed for interfaces, not copied implementation):
+
+- [Shizuku source and namespace conditions](https://github.com/RikkaApps/Shizuku/blob/master/README.md)
+- [Pinned Next fork](https://github.com/rushiranpise/Shizuku-Next/tree/c97dc7d23c94cee90748128160c4a3366983aa12)
+- [Pinned Next API fork](https://github.com/rushiranpise/Shizuku-API/tree/59be73fda4b173b36ba06ff58e0c74e98cd112fa)
+- [Shizuku API](https://github.com/RikkaApps/Shizuku-API)
+- [Android NDK Binder](https://developer.android.com/ndk/reference/group/ndk-binder)
+- [Android AIDL language backends](https://source.android.com/docs/core/architecture/aidl/aidl-backends)
+- [AOSP Rust module patterns](https://source.android.com/docs/setup/build/rust/building-rust-modules/android-rust-patterns)
+
+Android NDK Binder's public API begins at API 29; the AOSP Rust Binder backend
+is system/build integration, not a drop-in app crate. LocalADB minSdk 26 must
+retain managed compatibility. Android Bundle, Intent, ParcelFileDescriptor,
+Binder callbacks and ART class loading need the established managed boundary.
+
+## Stage 1: implemented
+
+Original `native/shizuku-lifecycle` crate (no third-party crates, no heap,
+stateless, scalar JNI, no JNI object calls). Pinned Rust 1.85.1/NDK
+28.2.13676358, Cargo.lock, API 26 and all four existing ABIs. Actual app routes
+start decisions, defer/resume state, recovery backoff, health-check pacing,
+live Binder UID/API observation, adbd restart guard and extra same-user
+predicate through Rust. Kotlin evaluates the same decision as a migration
+safety monitor; a mismatch or missing native library disables Rust and retains
+Kotlin for this app process. Android authorization checks are independent.
+A real verified Binder and the authenticated shell remain necessary; a native
+boolean cannot authorize a grant or launch.
+
+Explicit Stop still cancels pending starts and never triggers recovery; Quit
+also discards a pending deferred explicit start. Healthy monitoring stays
+bounded (10–60s existing pace, minimum 90s retry). The UI distinguishes
+**bundled Shizuku-Next server** from **Rust lifecycle policy** (only shown after
+actual native invocation with parity), and shows verified launch duration when
+measured. Existing eligible-app count is labeled accurately, not represented
+as active Binder clients. No fake user-service count, uptime or physical
+battery result; raw startup output stays in the existing bounded local
+diagnostics rather than being echoed into logcat.
+
+Local reference runs (host and actual Android link, not phone tests):
+- Rust fmt, release Clippy (warnings denied), 4 native unit tests.
+- Actual host JNI: 19 Kotlin/JUnit tests, including tens of thousands of
+  scalar combinations, unknown opcode/flags, extreme bounds, authorization
+  observations, explicit Stop/Retry, exact fallback, independent platform
+  guard source tests; 14 tests without native.
+- Four locally linked Android ELFs: 15,052 bytes total / 6,665 bytes deflated,
+  all PT_LOAD 16KiB aligned, libc explicit, exact JNI symbol.
+- 100,000 synthetic host decisions: Kotlin 0.19ms, shadow-protected Rust
+  0.92ms in one run. The extra cost is expected for dual evaluation/JNI; this
+  is a migration correctness stage, not an optimization or battery claim.
+- APK verifier checks exact generated bytes, ABI architecture, no missing or
+  extra libraries, ELF alignment; malformed synthetic regression cases cover
+  mutation, missing/extra ABI, wrong machine and alignment. CI tests existing
+  minified runtime via ordinary Home UI after ADB and real Next server startup.
+  No actual phone, APK size delta or power result until measured.
+
+## Compatibility and staged parity matrix
+
+| Area | Current stage | Required parity evidence and next phase |
+|---|---|---|
+| App/package, signer, permissions and API/provider | Unchanged | Verify update preserves UID/package/signing lineage, no new namespace declaration. |
+| Embedded server selection | Next only, original Rust policy | A distinct opt-in broker can be considered only after identity/licensing and protocol review. One verified running provider/engine only; no automatic fallback following security/identity failure. |
+| ADB pairing/TLS/JCA, USB/wireless, UID 2000 | Existing shared ADB core, unchanged | Physical authorization, wireless rejoin after boot/unlock/revoke; no implicit privilege upgrade. |
+| Lifecycle queue, retry/backoff, pending start, sticky Stop/Quit | Rust and parity guard; existing coroutine owner | Stress duplicate start, cancellation, late callback, crash/timeout, old-process ownership, no orphan/false-ready; benchmark actual launch/recovery. |
+| Server launcher, starter, process detachment | Pinned Next unchanged | Separate owned process validation and atomic integrity checks, explicit authorized start/stop, no PID-only or name-only process action; preserve platform restrictions. Test API26/28/29/31/34/35/37. |
+| Main service Binder interface | Existing Next unchanged | Review pinned IShizukuService descriptor and method IDs, matching Parcel/wire semantics, callbacks and interface version. Use managed Java AIDL boundary for Android framework types; Rust typed policy inside confirmed boundary. Unknown/malformed or stale calls fail closed. |
+| Client attach, Binder listeners, request/check permission, UID/version/SELinux | Existing API/provider unchanged | Actual client SDK13.1.5 and intentional supported legacy clients, callback liveness, reconnect and permission revocation. Do not claim universal discovery or compatibility with hard-coded official manager identity. |
+| Manager-only operations (grant/revoke, flags, status, exit) | Existing Android permission/owner enforcement and additional same-user predicate | Verify trusted ingress caller UID/package/signing, shared UID ambiguity, user/profile, package replacement/uninstall/reinstall, revocation during call; explicit consent only. No import of old grants to a new broker. |
+| Permission registry, sessions, storage | Next unchanged | New Rust registry only after authenticated typed boundary and immutable caller identity available. Bounded input/versioned atomic storage, reject stale/duplicate/replayed requests; cap resources and handle death. No auto-allow or unrestricted fallbacks. |
+| UserService and ART loading | Existing ServiceStarter/JNI classpath and handshake unchanged, release R8 existing contract | Validate one-time pending service record, caller package/signature, classpath and UID, callback death/late attach, stop and FD closure; native service only as supported by framework. |
+| Rish / remote process / PTY | Existing pinned Rish; no new shell endpoint | Preserve exact streaming/FD ownership, bounded session shutdown, explicit user authorization and existing permissions. Synthetic harmless fixture only; no broad shell access. |
+| Platform services | Existing authorized framework integrations | Same UID permissions/SELinux, no root or bypass, no new undocumented access. |
+| UI and app lifecycle | Existing Home/Apps/automation and policy engine indicator | Physical consent, authorize/deny/revoke, disable autostart, quit, reconnect, launcher/helper test, boot/unlock, app updates. Connected client counts/user-service records/uptime marked unavailable until measured from authenticated provider. |
+| N2K02 consumers | Existing VREC/MCP Logger plus future NShield, not switched to native broker | Test actual authorized helper connection, service callbacks/death, recording/import or diagnostics/vpn behavior without accessing private data. Include representative supported third-party client; retired SEQ excluded. |
+| ABI/API/signature | Native 4 ABIs, minSDK26, 16KiB local link; CI exact release proof required | Release 4KiB and 16KiB emulators, signed package upgrade and actual physical arm64; test API26/28 managed compatibility, API29+ public NDK optional, higher APIs without private Binder. |
+| Efficiency | Local host microbenchmark, native byte count only | Same build/input/device A/B APK and compressed bytes, PSS/RSS, CPU, startup/recovery latency, long-running wakelocks/battery. No claim from microbenchmark alone. |
+
+## Exit criteria for replacement
+
+1. Resolve namespace/redistribution and compatibility conditions. Independently
+   establish a distinct authorized protocol, not an impersonation.
+2. Build a bounded authenticated Binder/managed bridge and original Rust
+   registry/session logic with exhaustive negative tests before any process or
+   permission-changing call is supported. Keep one live engine, explicit
+   opt-in and verified stop; no silent takeover.
+3. Bring supported client and user-service/Rish features to real-device parity,
+   prove clean stop/revoke and compatibility with APK upgrades and Android
+   permission boundaries. Verify all exact CI lanes, minified runtime, signing
+   identity and artifact hash.
+4. Only with owner review and successful hardware/client parity, remove
+   obsolete bundled APK/starter/Rish/API/provider dependencies and maintain
+   required notices. Until then the existing Next server and fallback remain.

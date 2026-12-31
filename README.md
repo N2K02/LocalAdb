@@ -69,6 +69,13 @@ LocalAdb logo/name; it never renders the 108dp launcher icon full-size.
 
 ## Native Shizuku (no extra manager app installed)
 
+The first original Rust migration stage runs LocalADB's bounded lifecycle
+policy with exact Kotlin parity protection. It does **not** replace the
+bundled Next server, provider or Rish/ART user-service implementation yet.
+Home shows which lifecycle policy actually ran, the current server engine,
+and measured start duration when available. No new privilege or permission
+surface is introduced. See [native migration and parity gates](docs/SHIZUKU_RUST_MIGRATION.md).
+
 After LocalAdb verifies a live shell UID 2000 it:
 
 1. Starts the native Shizuku manager **automatically and independently of
@@ -120,9 +127,8 @@ When server startup fails, Home exposes **Show server diagnostics**
 with bounded excerpts from the native starter output, staged APK metadata and
 Shizuku server phases. During the Binder wait, progress is updated every
 five seconds and the operation ends with a visible failure after 60 seconds.
-The same failure is
-also reported under the Android logcat tag `LocalAdbShizuku`, which can be
-inspected with the connected Android logger. A missing Binder can still reflect
+A bounded failure marker is also reported under the Android logcat tag
+`LocalAdbShizuku`. Raw startup output stays in the local diagnostics card. A missing Binder can still reflect
 Android/OEM restrictions or incompatibility; these changes improve startup
 and diagnostics, but require on-device verification.
 

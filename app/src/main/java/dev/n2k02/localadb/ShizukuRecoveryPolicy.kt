@@ -9,7 +9,7 @@ internal object HelperCheckPace {
     const val SLOWEST_MS = 60_000L
 
     fun next(current: Long, healthy: Boolean): Long =
-        if (healthy) (current * 2).coerceIn(FIRST_MS, SLOWEST_MS) else FIRST_MS
+        NativeShizukuLifecycle.healthPace(current, healthy)
 }
 
 /** Pure lifecycle policy: a deliberate Stop always wins over automatic recovery. */
@@ -23,9 +23,9 @@ internal object ShizukuRecoveryPolicy {
         busy: Boolean,
         binderReady: Boolean,
         elapsedMs: Long,
-    ): Boolean = adbVerified && autoEnabled && !manuallyStopped && !busy &&
-        !binderReady && elapsedMs >= MIN_RETRY_INTERVAL_MS
+    ): Boolean = NativeShizukuLifecycle.shouldRecover(adbVerified, autoEnabled, manuallyStopped,
+        busy, binderReady, elapsedMs)
 
     /** A requested start waits for a verified ADB shell, and only for one. */
-    fun keepPendingStart(wanted: Boolean, adbReady: Boolean): Boolean = wanted && !adbReady
+    fun keepPendingStart(wanted: Boolean, adbReady: Boolean): Boolean = NativeShizukuLifecycle.keepPending(wanted, adbReady)
 }

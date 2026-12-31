@@ -48,6 +48,11 @@ ui.tap(ui.wait_for("Home"))
 expand = ui.wait_for("Expand Shizuku server", 5)
 if expand is not None:
     ui.tap(expand)
+# Proof from ordinary minified app UI after authorized service startup, not an
+# isolated JNI load test. Stage 1 deliberately retains the real Next server.
+until("Rust lifecycle policy used inside the real LocalADB controller",
+      shows("Rust lifecycle policy"), 20)
+until("existing bundled server still used", shows("Server engine: bundled Shizuku-Next"), 20)
 row = None
 for _ in range(6):
     row = ui.find("Shizuku start / stop intents")

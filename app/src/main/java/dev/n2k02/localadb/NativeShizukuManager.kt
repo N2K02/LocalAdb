@@ -43,6 +43,8 @@ internal object NativeShizukuManager {
         val serviceReady: Boolean = false,
         val manuallyStopped: Boolean = false,
         val diagnostics: String = "",
+        val lifecycleBackend: String = NativeShizukuLifecycle.backendLabel,
+        val startDurationMs: Long? = null,
         val shellUid: Int? = null,
         val message: String = "Shizuku server not started.",
     )
@@ -103,8 +105,13 @@ internal object NativeShizukuManager {
     /** A live manager binder, *not* an APK install or an optimistic shell result. */
     private fun binderReady(context: Context): Boolean = runCatching {
         ensureValidOwnership(context)
-        Shizuku.pingBinder() && Shizuku.getUid() == Process.SHELL_UID &&
-            Shizuku.getVersion() >= 13
+        // Existing Android owner/manager permission and live Binder checks
+        // remain independent authority. The Rust observation can only agree.
+        if (!Shizuku.pingBinder()) return@runCatching false
+        val uid = Shizuku.getUid()
+        val version = Shizuku.getVersion()
+        uid == Process.SHELL_UID && version >= 13 &&
+            NativeShizukuLifecycle.binderVerified(true, uid, version)
     }.getOrDefault(false)
 
     /** Never overwrite the last failure with a generic "unavailable" message. */
@@ -115,6 +122,8 @@ internal object NativeShizukuManager {
         state.update { old ->
             old.copy(
                 serviceReady = ready,
+                lifecycleBackend = NativeShizukuLifecycle.backendLabel,
+                startDurationMs = old.startDurationMs.takeIf { ready },
                 shellUid = if (ready) Process.SHELL_UID else null,
                 manuallyStopped = stopped,
                 message = when {
@@ -145,15 +154,20 @@ internal object NativeShizukuManager {
         // Authenticated external START is an explicit user-authorized resume.
         if (explicit) setManuallyStopped(app, false)
         val wanted = explicit || pendingStart
-        if (!wanted && (!autostart(app) || manuallyStopped(app))) {
-            if (manuallyStopped(app)) state.update {
-                it.copy(manuallyStopped = true,
-                    message = "Stopped manually. Tap Restart to run again.")
-            }
-            return
-        }
         val previous = launch
-        if (previous?.isCompleted == false && !wanted) return
+        when (NativeShizukuLifecycle.queuePlan(wanted, autostart(app),
+            manuallyStopped(app), previous?.isCompleted == false)) {
+            NativeShizukuLifecycle.QueuePlan.PAUSED -> {
+                if (manuallyStopped(app)) state.update {
+                    it.copy(manuallyStopped = true,
+                        lifecycleBackend = NativeShizukuLifecycle.backendLabel,
+                        message = "Stopped manually. Tap Restart to run again.")
+                }
+                return
+            }
+            NativeShizukuLifecycle.QueuePlan.BUSY -> return
+            NativeShizukuLifecycle.QueuePlan.QUEUE -> Unit
+        }
         val adbReady = AdbEngine.status.value.connected && AdbTransport.isConnected
         pendingStart = ShizukuRecoveryPolicy.keepPendingStart(wanted, adbReady)
         ensureScope()
@@ -355,7 +369,7 @@ internal object NativeShizukuManager {
                 "Could not install required Shizuku JNI library " + rishFile +
                     ": " + rishResult.takeLast(240)
             }
-            Log.i(TAG, "Native Rish dependency ready at " + rishFile)
+            Log.i(TAG, "Native Rish dependency ready")
 
             state.update { it.copy(message = "Launching Shizuku-Next native starter…") }
             Log.i(TAG, "Server digest verified; running native starter as a foreground shell command")
@@ -368,7 +382,7 @@ internal object NativeShizukuManager {
                 "localadb_rc=\$?; echo localadb_starter_exit:\$localadb_rc; " +
                 "tail -n 20 " + dir + "/server.log 2>/dev/null"
             val startupOutput = AdbTransport.exec(command, 20_000).getOrThrow()
-            Log.i(TAG, "Native starter returned: " + startupOutput.takeLast(1400))
+            Log.i(TAG, "Native starter completion received")
             check(startupOutput.lines().any {
                 it.trim() == "localadb_starter_exit:0"
             }) {
@@ -386,6 +400,7 @@ internal object NativeShizukuManager {
             while (SystemClock.elapsedRealtime() < deadline) {
                 if (binderReady(app)) {
                     state.value = Status(serviceReady = true, shellUid = Process.SHELL_UID,
+                        startDurationMs = (SystemClock.elapsedRealtime() - lastAttemptMs).coerceAtLeast(0),
                         message = "Bundled Shizuku server connected · UID 2000")
                     Log.i(TAG, "Native Shizuku Binder connected as UID 2000")
                     return
@@ -409,8 +424,10 @@ internal object NativeShizukuManager {
             val detail = if (AdbEngine.status.value.connected &&
                 AdbTransport.isConnected) readFailureDiagnostics(dir, app.packageName) else ""
             val message = (failure.localizedMessage ?: "Shizuku startup failed").take(240)
-            Log.e(TAG, "Shizuku startup failed: " + message)
-            if (detail.isNotBlank()) Log.e(TAG, "Server output: " + detail.takeLast(2400))
+            // Raw server output stays in the existing local, bounded diagnostics
+            // card; logcat gets a bounded class/reason marker, never raw output.
+            Log.e(TAG, "Shizuku startup failed (" + failure.javaClass.simpleName + ")")
+            if (detail.isNotBlank()) Log.i(TAG, "Bounded startup diagnostics available in app")
             state.value = Status(message = message, diagnostics = detail,
                 manuallyStopped = manuallyStopped(app))
         } finally {
@@ -440,6 +457,7 @@ internal object NativeShizukuManager {
     fun granted(context: Context, uid: Int): Boolean? {
         if (!state.value.serviceReady || uid < 0 ||
             uid / 100_000 != Process.myUid() / 100_000 ||
+            !NativeShizukuLifecycle.sameAndroidUser(uid, Process.myUid()) ||
             !ownerMatches(managerPermissionOwner(context), context.packageName)) return null
         return runCatching {
             val result = Shizuku.getFlagsForUid(uid, MASK_PERMISSION)
@@ -450,7 +468,8 @@ internal object NativeShizukuManager {
     suspend fun changeGrant(context: Context, uid: Int, allow: Boolean): Result<Unit> =
         withContext(Dispatchers.IO) {
             try {
-                require(uid >= 0 && uid / 100_000 == Process.myUid() / 100_000)
+                require(uid >= 0 && uid / 100_000 == Process.myUid() / 100_000 &&
+                    NativeShizukuLifecycle.sameAndroidUser(uid, Process.myUid()))
                 ensureValidOwnership(context)
                 check(state.value.serviceReady && Shizuku.pingBinder()) {
                     "Native Shizuku manager is not connected"
@@ -488,6 +507,7 @@ internal object NativeShizukuManager {
         LocalHelperDiagnostics.cancel()
         val previous = synchronized(this) {
             shuttingDown = true
+            pendingStart = false // Quit must not retain a deferred explicit start.
             launch.also { it?.cancel(); launch = null }
         }
         val app = context.applicationContext

@@ -10,5 +10,5 @@ package dev.n2k02.localadb
  */
 internal object AdbdRestartGuard {
     fun mayRetry(sessionVerified: Boolean, shizukuServing: Boolean): Boolean =
-        !(sessionVerified && shizukuServing)
+        NativeShizukuLifecycle.permitAdbRetry(sessionVerified, shizukuServing)
 }
