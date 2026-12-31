@@ -34,6 +34,11 @@ ui.tap(ui.wait_for("ADB"))
 until("the console shows a verified shell", shows("UID 2000"), 60)
 run("dumpsys battery")
 until("the console runs a command", shows("level:"), 20)
+# Synthetic bounded output larger than the JNI chunk threshold; verify interior/tail
+# rather than a number already visible in the command field.
+run("seq 987000 987999")
+until("large synthetic shell frame remains intact",
+      lambda: shows("987500")() and shows("987998")(), 30)
 run("dumpsis battery")
 until("a mistyped command gets a suggestion", shows("Did you mean"), 20)
 until("Shizuku starts by itself after ADB is verified", server, 60)
