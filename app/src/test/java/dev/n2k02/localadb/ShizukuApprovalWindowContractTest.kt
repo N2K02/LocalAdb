@@ -50,6 +50,18 @@ class ShizukuApprovalWindowContractTest {
         assertFalse(rules.lineSequence().any { it.trimStart().startsWith("//") })
     }
 
+    @Test fun disposableConsentFixtureHasExactAccessibleLabelAndNoPrivilegedCommand() {
+        val fixture = file("../permission-smoke/src/main/java/dev/n2k02/localadb/permissionsmoke/MainActivity.java").readText()
+        assertTrue(fixture.contains("request.setText(\"Request Shizuku access\")"))
+        assertTrue(fixture.contains("request.setAllCaps(false)"))
+        assertTrue(fixture.contains("Shizuku.requestPermission("))
+        assertFalse(fixture.contains("newProcess("))
+        assertFalse(fixture.contains("ShizukuBinderWrapper"))
+        val driver = file("../scripts/live_permission.py").readText()
+        assertTrue(driver.contains("tap(\"Request Shizuku access\")"))
+        assertTrue(driver.contains("fixture receives fresh upstream result callback"))
+    }
+
     @Test fun dialogDrawsNoBackdropAndRetainsConsentAndCancellation() {
         val source = file("src/main/java/dev/n2k02/localadb/ShizukuApprovalActivity.kt").readText()
         val dialog = source.substringAfter("        setContent {").substringBefore("override fun onDestroy()")

@@ -34,6 +34,7 @@ public final class MainActivity extends Activity {
         decision.setText("Fixture has not requested permission");
         Button request = new Button(this);
         request.setText("Request Shizuku access");
+        request.setAllCaps(false);
         request.setOnClickListener(view -> {
             if (Shizuku.pingBinder()) {
                 decision.setText("Fixture permission request pending");
@@ -43,6 +44,7 @@ public final class MainActivity extends Activity {
         });
         Button refresh = new Button(this);
         refresh.setText("Refresh fixture status");
+        refresh.setAllCaps(false);
         refresh.setOnClickListener(view -> refresh());
         layout.addView(binder);
         layout.addView(permission);
