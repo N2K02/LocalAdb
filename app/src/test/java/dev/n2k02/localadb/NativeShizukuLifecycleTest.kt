@@ -16,8 +16,8 @@ class NativeShizukuLifecycleTest {
         val policy = NativeShizukuLifecycle
         val values = longArrayOf(Long.MIN_VALUE, -1, 0, 1, 12, 13, 2000, 10_000, 59_999,
             60_000, 89_999, 90_000, 100_000, Int.MAX_VALUE.toLong(), Long.MAX_VALUE)
-        for (op in 0..8) {
-            for (flags in -1..33) {
+        for (op in 0..10) {
+            for (flags in -1..129) {
                 for (a in values) {
                     for (b in longArrayOf(-1, 0, 13, 2000, 112_345, Long.MAX_VALUE)) {
                         assertEquals("op=$op flags=$flags a=$a b=$b",
@@ -69,12 +69,63 @@ class NativeShizukuLifecycleTest {
         assertTrue(start.contains("SERVER_SHA256"))
         assertTrue(start.contains("if (binderReady(app))"))
         val grant = controller.substringAfter("suspend fun changeGrant(").substringBefore("fun resumeAfterQuit(")
-        assertTrue(grant.indexOf("ensureValidOwnership(context)") < grant.indexOf("Shizuku.updateFlagsForUid"))
-        assertTrue(grant.indexOf("require(requestedClient)") < grant.indexOf("Shizuku.updateFlagsForUid"))
-        assertTrue(grant.contains("check(verified == allow)"))
+        assertTrue(grant.indexOf("ensureValidOwnership(context)") < grant.indexOf("authority.service.updateFlagsForUid"))
+        assertTrue(grant.indexOf("require(target.stillMatches(context))") < grant.indexOf("authority.service.updateFlagsForUid"))
+        assertTrue(grant.contains("check(verified == expected)"))
+        assertTrue(grant.contains("authority.service.getFlagsForUid(target.uid, MASK_PERMISSION)"))
+        assertTrue(grant.contains("require(authorityCurrent(context, authority))"))
         val quit = controller.substringAfter("suspend fun shutdown(")
         assertTrue(quit.indexOf("pendingStart = false") < quit.indexOf("launch.also"))
         assertFalse(path.resolve("NativeShizukuLifecycle.kt").readText().contains("AdbTransport.exec"))
+    }
+
+    @Test fun permissionObservationsAreExactAndEveryTargetProofRequired() {
+        val p = NativeShizukuLifecycle
+        assertEquals(p.permissionReadback(0), NativeShizukuLifecycle.PermissionReadback.ASK)
+        assertEquals(p.permissionReadback(2), NativeShizukuLifecycle.PermissionReadback.ALLOWED)
+        assertEquals(p.permissionReadback(4), NativeShizukuLifecycle.PermissionReadback.DENIED)
+        for (raw in listOf(-1, 1, 3, 5, 6, 7, Int.MAX_VALUE)) {
+            assertEquals(p.permissionReadback(raw), NativeShizukuLifecycle.PermissionReadback.UNKNOWN)
+        }
+        for (f in 0..127) {
+            assertEquals(if (f == 127) 1L else 0L, p.evaluateForTesting(p.PERMISSION_TARGET, f, 10001, 10002))
+            assertEquals(0L, p.evaluateForTesting(p.PERMISSION_TARGET, f, 110001, 10002))
+        }
+        assertEquals(Long.MIN_VALUE, p.evaluateForTesting(p.PERMISSION_TARGET, 127, -1, 10002))
+        assertEquals(Long.MIN_VALUE, p.evaluateForTesting(p.PERMISSION_TARGET, 128, 10001, 10002))
+        requireNativeWhenProvisioned()
+    }
+
+    @Test fun protectedPermissionUiCannotReuseOldBinderOrAppIdentity() {
+        val path = listOf(File("src/main/java/dev/n2k02/localadb"),
+            File("app/src/main/java/dev/n2k02/localadb")).first { it.isDirectory }
+        val manager = path.resolve("NativeShizukuManager.kt").readText()
+        val target = path.resolve("ShizukuPermissionTarget.kt").readText()
+        val prompt = path.resolve("ShizukuApprovalActivity.kt").readText()
+        val ui = path.resolve("AppsPage.kt").readText()
+        assertTrue(target.contains("pm.getPackagesForUid(uid)?.distinct() == listOf(packageName)"))
+        assertTrue(target.contains("info.packageName == packageName && application.uid == uid"))
+        assertTrue(target.contains("GET_SIGNING_CERTIFICATES"))
+        assertTrue(target.contains("info.firstInstallTime"))
+        assertTrue(target.contains("info.lastUpdateTime"))
+        assertTrue(target.contains("capture(context, packageName, uid).sameIdentity(this)"))
+        assertTrue(manager.contains("IShizukuService.Stub.asInterface(binder)"))
+        assertTrue(manager.contains("val uid = service.getUid()"))
+        assertTrue(manager.contains("val version = service.getVersion()"))
+        assertTrue(manager.contains("Shizuku.getBinder() === authority.binder"))
+        assertTrue(manager.contains("authority.epoch == permissionEpoch.get()"))
+        assertTrue(manager.contains("permissionMutex.withLock"))
+        assertTrue(manager.contains("PermissionSelection(target, authority)"))
+        assertTrue(manager.contains("val authority = selection.authority"))
+        assertTrue(manager.contains("if (authorityCurrent(context, authority)) result else emptyMap()"))
+        assertTrue(manager.contains("val safeAllow = allow && target.stillMatches(context)"))
+        assertTrue(prompt.contains("savedInstanceState != null && retained == null"))
+        assertTrue(prompt.contains("retained.answered"))
+        assertTrue(prompt.contains("retained.target.stillMatches(this)"))
+        assertTrue(prompt.contains("request.answered = true"))
+        assertTrue(ui.contains("capturePermissionTarget("))
+        assertTrue(ui.contains("context, request.selection, request.grant"))
+        assertFalse(prompt.contains("Shizuku.updateFlagsForUid"))
     }
 
     @Test fun sameInputHostTimingIsEvidenceNotAThreshold() {

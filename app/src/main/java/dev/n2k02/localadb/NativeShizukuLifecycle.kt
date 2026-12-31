@@ -16,6 +16,8 @@ internal object NativeShizukuLifecycle {
     internal const val BINDER_READY = 5
     internal const val ADB_RETRY = 6
     internal const val SAME_ANDROID_USER = 7
+    internal const val PERMISSION_READBACK = 8
+    internal const val PERMISSION_TARGET = 9
 
     private val used = AtomicBoolean(false)
     @Volatile private var enabled = try {
@@ -63,6 +65,15 @@ internal object NativeShizukuLifecycle {
             op == SAME_ANDROID_USER && flags == 0 &&
                 a in nonnegativeInt && b in nonnegativeInt ->
                 (a / 100_000 == b / 100_000).number()
+            op == PERMISSION_READBACK && flags == 0 && b == 0L -> when (a) {
+                0L -> 0L
+                2L -> 1L
+                4L -> 2L
+                else -> INVALID
+            }
+            op == PERMISSION_TARGET && flags and 127.inv() == 0 &&
+                a in nonnegativeInt && b in nonnegativeInt ->
+                (flags == 127 && a / 100_000 == b / 100_000).number()
             else -> INVALID
         }
     }
@@ -119,4 +130,24 @@ internal object NativeShizukuLifecycle {
 
     fun sameAndroidUser(uid: Int, ownUid: Int): Boolean =
         evaluate(SAME_ANDROID_USER, 0, uid.toLong(), ownUid.toLong()) == 1L
+
+    enum class PermissionReadback { ASK, ALLOWED, DENIED, UNKNOWN }
+    fun permissionReadback(raw: Int): PermissionReadback =
+        when (evaluate(PERMISSION_READBACK, 0, raw.toLong())) {
+            0L -> PermissionReadback.ASK
+            1L -> PermissionReadback.ALLOWED
+            2L -> PermissionReadback.DENIED
+            else -> PermissionReadback.UNKNOWN
+        }
+
+    // Actual platform identity, Binder, user consent and lifecycle checks
+    // remain authoritative; the Rust predicate is an additional fail-closed
+    // observational gate, not a grant API or persistent permission registry.
+    fun permissionTargetObserved(uid: Int, ownUid: Int, authorityCurrent: Boolean,
+                                 singlePackage: Boolean, packageMatches: Boolean,
+                                 declared: Boolean, identityMatches: Boolean,
+                                 explicitConsent: Boolean, running: Boolean): Boolean =
+        evaluate(PERMISSION_TARGET, mask(authorityCurrent, 0) or mask(singlePackage, 1) or
+            mask(packageMatches, 2) or mask(declared, 3) or mask(identityMatches, 4) or
+            mask(explicitConsent, 5) or mask(running, 6), uid.toLong(), ownUid.toLong()) == 1L
 }

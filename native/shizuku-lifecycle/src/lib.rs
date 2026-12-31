@@ -18,6 +18,8 @@ const QUEUE_START: i32 = 4;
 const BINDER_READY: i32 = 5;
 const ADB_RETRY: i32 = 6;
 const SAME_ANDROID_USER: i32 = 7;
+const PERMISSION_READBACK: i32 = 8;
+const PERMISSION_TARGET: i32 = 9;
 
 fn bit(flags: i32, n: u32) -> bool {
     flags & (1 << n) != 0
@@ -71,6 +73,26 @@ fn evaluate(op: i32, flags: i32, a: i64, b: i64) -> i64 {
         {
             // Merely an additional isolation predicate, never a grant.
             (a / 100_000 == b / 100_000) as i64
+        }
+        // The observed upstream permission mask is 0 (not yet decided),
+        // 2 (allowed), or 4 (denied). Both bits and unknown bits are ambiguous,
+        // never a grant or evidence that a revoke succeeded.
+        PERMISSION_READBACK if flags == 0 && b == 0 => match a {
+            0 => 0,
+            2 => 1,
+            4 => 2,
+            _ => INVALID,
+        },
+        // Trusted managed-side observations, not a privilege decision:
+        // authority current, single UID package, exact package/UID,
+        // declared API, matching installation/signers, explicit user
+        // consent, and operation not stopped/restarting.
+        PERMISSION_TARGET
+            if flags & !127 == 0
+                && (0..=i64::from(i32::MAX)).contains(&a)
+                && (0..=i64::from(i32::MAX)).contains(&b) =>
+        {
+            (flags == 127 && a / 100_000 == b / 100_000) as i64
         }
         _ => INVALID,
     }
@@ -171,6 +193,28 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn exact_permission_observations_and_all_required_target_proofs() {
+        for raw in -32..=32 {
+            let expected = match raw {
+                0 => 0,
+                2 => 1,
+                4 => 2,
+                _ => INVALID,
+            };
+            assert_eq!(evaluate(PERMISSION_READBACK, 0, raw, 0), expected);
+        }
+        for flags in 0..128 {
+            assert_eq!(
+                evaluate(PERMISSION_TARGET, flags, 10_000, 10_001),
+                (flags == 127) as i64
+            );
+            assert_eq!(evaluate(PERMISSION_TARGET, flags, 110_000, 10_001), 0);
+        }
+        assert_eq!(evaluate(PERMISSION_READBACK, 1, 2, 0), INVALID);
+        assert_eq!(evaluate(PERMISSION_TARGET, 127, -1, 10_001), INVALID);
     }
 
     #[test]

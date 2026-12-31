@@ -74,7 +74,10 @@ policy with exact Kotlin parity protection. It does **not** replace the
 bundled Next server, provider or Rish/ART user-service implementation yet.
 Home shows which lifecycle policy actually ran, the current server engine,
 and measured start duration when available. No new privilege or permission
-surface is introduced. See [native migration and parity gates](docs/SHIZUKU_RUST_MIGRATION.md).
+surface is introduced. The next permission-observation stage checks exact
+UID-scoped grant readback and the current package/signing identity before an
+explicit change; shared or unverified identities remain blocked. No new
+privileged operation is introduced. See [native migration and parity gates](docs/SHIZUKU_RUST_MIGRATION.md).
 
 After LocalAdb verifies a live shell UID 2000 it:
 

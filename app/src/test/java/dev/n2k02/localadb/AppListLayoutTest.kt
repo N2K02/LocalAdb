@@ -63,7 +63,9 @@ class AppListLayoutTest {
         assertTrue(controls.contains(".size(width = 48.dp, height = 44.dp)"))
         assertTrue(controls.contains("role = Role.Switch"))
         assertTrue(controls.contains("onValueChange = onCheckedChange"))
-        assertTrue(code.contains("PendingShizukuGrant(app, wanted)"))
+        assertTrue(code.contains("PendingShizukuGrant(it, wanted)"))
+        assertTrue(code.contains("NativeShizukuManager.capturePermissionTarget("))
+        assertTrue(code.contains("context, request.selection, request.grant"))
         assertTrue(code.contains("PendingAndroidGrant(app, permission, wanted)"))
     }
 
@@ -72,7 +74,7 @@ class AppListLayoutTest {
         assertTrue(code.contains("LruCache<String, ImageBitmap>(48)"))
         assertTrue(code.contains("val size = 64"))
         assertTrue(code.contains("withContext(Dispatchers.IO)"))
-        assertTrue(code.contains("NativeShizukuManager.granted(context, app.uid)"))
+        assertTrue(code.contains("NativeShizukuManager.grantedBatch(context"))
         assertFalse(code.contains("NativeShizukuManager.stop(context)"))
         assertFalse(code.contains("NativeShizukuManager.restart(context)"))
     }

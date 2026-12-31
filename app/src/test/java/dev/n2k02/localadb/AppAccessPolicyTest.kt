@@ -140,7 +140,7 @@ class AppAccessPolicyTest {
             "src/main/java/dev/n2k02/localadb/AppsPage.kt"
         ).readText()
         assertTrue(source.contains("AlertDialog("))
-        assertTrue(source.contains("NativeShizukuManager.granted(context, app.uid)"))
+        assertTrue(source.contains("NativeShizukuManager.grantedBatch(context"))
         assertTrue(source.contains("NativeShizukuManager.changeGrant("))
         assertTrue(source.contains("native.serviceReady"))
         assertFalse(source.contains("openShizukuManager"))

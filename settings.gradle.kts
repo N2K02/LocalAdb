@@ -22,3 +22,6 @@ dependencyResolutionManagement {
 }
 rootProject.name = "LocalAdb"
 include(":app")
+
+// Test-only client is opt-in in CI; it never ships in the LocalADB APK.
+if (providers.gradleProperty("withPermissionSmoke").orNull == "true") include(":permission-smoke")

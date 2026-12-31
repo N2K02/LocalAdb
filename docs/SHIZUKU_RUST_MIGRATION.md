@@ -1,7 +1,6 @@
 # LocalADB native Shizuku migration
 
-**Status: Stage 1 is a native lifecycle foundation, not a replacement Shizuku
-server.** The app identity, permissions, signature, existing consent, ADB
+**Status: Stage 1 native lifecycle foundation is verified; Stage 2 permission-observation migration is experimental, not a replacement Shizuku server.** The app identity, permissions, signature, existing consent, ADB
 authorization, embedded payload and external clients remain unchanged. A complete
 native replacement must not be advertised until all compatibility and security
 gates below pass on real devices.
@@ -90,6 +89,64 @@ Local reference runs (host and actual Android link, not phone tests):
   minified runtime via ordinary Home UI after ADB and real Next server startup.
   No actual phone, APK size delta or power result until measured.
 
+## Stage 2: protected permission observations and readback
+
+Stage 1 exact head `0fa405c2541dd435359bf281dc2c560bf12e8f45` passed all
+four workflows, including real signed/minified emulator proof of Rust policy
+inside the actual controller plus retained Next server, large ADB console
+response, automation and restart. Published 4.9-experimental.6-debug
+(versionCode 100492) was independently downloaded and verified:
+41,171,313 bytes, SHA-256
+`ed3baa54c3679f3107ffccb2eedab4bfd46d31cabbf52945959a8591cd96962f`,
+matching signer/manifest and exact four ELF/16KiB and ZIP alignment.
+The APK delta was +82,281 bytes (+0.20025%), not a CPU/battery benefit.
+Stage 2 is independently evaluated against that working baseline.
+
+This stage adds native decoding of the actual upstream permission bitmask:
+zero = not decided, 2 = allowed, 4 = denied; contradictory or unknown bits
+are unavailable. A successful revoke requires explicit denied readback, not
+merely lack of an allowed bit. The typed operation uses the
+existing published Java AIDL `IShizukuService` on the original Binder, never a
+new transaction identifier or new permission endpoint. The Apps scan uses one
+fresh manager-owned verified live Binder for bounded unique UID readbacks;
+replacement or dead authority invalidates the batch.
+
+Before a manual grant/revoke confirmation, the app resolves the currently
+installed package from Android, exact UID/user, declared API, current
+signing identity, install/update/version and membership. A single-app prompt
+cannot mutate a shared/ambiguous UID-wide grant. The user sees the re-resolved
+app label and package. At confirmation the manager revalidates the snapshot,
+fresh typed UID2000/API proof, original Binder captured before the dialog and lifecycle epoch; operations
+serialize, require the existing user confirmation, and verify the exact
+readback with the same target/Binder afterward. A changed target/on-going
+Stop/Quit/restart fails closed rather than retrying or rolling back onto a
+possibly different app. Native code sees only bounded scalar observations, no
+certificate, grant storage, shell access, or privileged API.
+
+The existing manifest-protected approval Activity keeps its original identity
+and verified Binder across rotation, rejects stale process-restored requests,
+and checks the target again before allowing. Invalid identity can be answered
+*only with denial* on the same verified Binder; the upstream server still
+validates its actual pending request UID/PID/code. This is not a new replay
+protocol: UID-only updates cannot make PackageManager identity checks and
+server state mutation atomic across processes. The existing server remains
+responsible for package-removal/reinstall cleanup and pending request
+validation; post-change mismatch is explicitly unconfirmed. A replacement
+must enforce these properties at its own trusted Binder ingress.
+
+The CI-only `permission-smoke` module is absent from shipped LocalADB.
+It declares only the same client SDK uses-permission and checks/requests its
+own access without any privileged command. The disposable release emulator
+must receive the existing protected prompt and actual Deny/Allow callback,
+then use the ordinary Apps-page consent to revoke/grant/revoke and verify the
+real client after fresh process starts. No external app, device or user's
+private grant is changed. Local Stage2 evidence: five native Rust unit tests, strict release Clippy, 29
+linked JNI Kotlin/source tests, 16 fallback tests, exact Android API35 compile
+checks of the test fixture and PackageManager/AIDL boundary with published
+13.1.5 interface, and all four local Android ELF builds (15,700 raw / 6,964
+deflated, 16KiB). Full CI and physical compatibility verification are still
+required.
+
 ## Compatibility and staged parity matrix
 
 | Area | Current stage | Required parity evidence and next phase |
@@ -101,8 +158,8 @@ Local reference runs (host and actual Android link, not phone tests):
 | Server launcher, starter, process detachment | Pinned Next unchanged | Separate owned process validation and atomic integrity checks, explicit authorized start/stop, no PID-only or name-only process action; preserve platform restrictions. Test API26/28/29/31/34/35/37. |
 | Main service Binder interface | Existing Next unchanged | Review pinned IShizukuService descriptor and method IDs, matching Parcel/wire semantics, callbacks and interface version. Use managed Java AIDL boundary for Android framework types; Rust typed policy inside confirmed boundary. Unknown/malformed or stale calls fail closed. |
 | Client attach, Binder listeners, request/check permission, UID/version/SELinux | Existing API/provider unchanged | Actual client SDK13.1.5 and intentional supported legacy clients, callback liveness, reconnect and permission revocation. Do not claim universal discovery or compatibility with hard-coded official manager identity. |
-| Manager-only operations (grant/revoke, flags, status, exit) | Existing Android permission/owner enforcement and additional same-user predicate | Verify trusted ingress caller UID/package/signing, shared UID ambiguity, user/profile, package replacement/uninstall/reinstall, revocation during call; explicit consent only. No import of old grants to a new broker. |
-| Permission registry, sessions, storage | Next unchanged | New Rust registry only after authenticated typed boundary and immutable caller identity available. Bounded input/versioned atomic storage, reject stale/duplicate/replayed requests; cap resources and handle death. No auto-allow or unrestricted fallbacks. |
+| Manager-only operations (grant/revoke, flags, status, exit) | Stage 2 exact Rust flag decoding, fresh authority and short-lived signed package consent snapshot; existing server remains authority | Verify trusted ingress caller UID/package/signing, shared UID ambiguity, user/profile, package replacement/uninstall/reinstall, revocation during call; explicit consent only. No import of old grants to a new broker. |
+| Permission registry, sessions, storage | Next unchanged; no new persistent grants or registry | New Rust registry only after authenticated typed boundary and immutable caller identity available. Bounded input/versioned atomic storage, reject stale/duplicate/replayed requests; cap resources and handle death. No auto-allow or unrestricted fallbacks. |
 | UserService and ART loading | Existing ServiceStarter/JNI classpath and handshake unchanged, release R8 existing contract | Validate one-time pending service record, caller package/signature, classpath and UID, callback death/late attach, stop and FD closure; native service only as supported by framework. |
 | Rish / remote process / PTY | Existing pinned Rish; no new shell endpoint | Preserve exact streaming/FD ownership, bounded session shutdown, explicit user authorization and existing permissions. Synthetic harmless fixture only; no broad shell access. |
 | Platform services | Existing authorized framework integrations | Same UID permissions/SELinux, no root or bypass, no new undocumented access. |

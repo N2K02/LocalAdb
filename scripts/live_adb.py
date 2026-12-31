@@ -5,6 +5,7 @@ import re
 import time
 
 import ui_tour as ui
+from live_permission import exercise_permissions
 from live_adb_tools import PKG, fail, labels, server, shows, until
 
 def run(command):
@@ -45,6 +46,7 @@ until("Shizuku starts by itself after ADB is verified", server, 60)
 
 ui.adb("shell", "input", "keyevent", "KEYCODE_BACK")
 ui.tap(ui.wait_for("Home"))
+exercise_permissions()
 expand = ui.wait_for("Expand Shizuku server", 5)
 if expand is not None:
     ui.tap(expand)

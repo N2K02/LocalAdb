@@ -42,10 +42,12 @@ class NativeShizukuManagerTest {
         val file = java.io.File(
             "src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt"
         ).readText()
-        assertTrue(file.contains("Shizuku.updateFlagsForUid"))
-        assertTrue(file.contains("val verified = granted(context, uid)"))
-        assertTrue(file.contains("check(verified == allow)"))
-        assertTrue(file.contains("ownerMatches(managerPermissionOwner(context), context.packageName)"))
+        assertTrue(file.contains("authority.service.updateFlagsForUid"))
+        assertTrue(file.contains("authority.service.getFlagsForUid(target.uid, MASK_PERMISSION)"))
+        assertTrue(file.contains("check(verified == expected)"))
+        assertTrue(file.contains("ensureValidOwnership(context)"))
+        assertTrue(file.contains("Shizuku.getBinder() === authority.binder"))
+        assertTrue(file.contains("target.stillMatches(context)"))
     }
 
     @Test fun shizukuApprovalChecksRequesterUidAndDeniesDismissal() {
@@ -55,7 +57,10 @@ class NativeShizukuManagerTest {
         assertTrue(file.contains("application.uid != requestUid"))
         assertTrue(file.contains("getPackagesForUid(requestUid)"))
         assertTrue(file.contains("respond(false, false)"))
-        assertTrue(file.contains("Shizuku.dispatchPermissionConfirmationResult"))
+        assertTrue(file.contains("NativeShizukuManager.answerPermissionPrompt"))
+        val manager = java.io.File("src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt").readText()
+        assertTrue(manager.contains("authority.service.dispatchPermissionConfirmationResult"))
+        assertTrue(manager.contains("val safeAllow = allow && target.stillMatches(context)"))
     }
 
     @Test fun verifiedSharedCoreStartsShizukuAndQuitStopsItFirst() {

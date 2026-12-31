@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.IBinder
+import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -18,11 +20,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuApiConstants
+import moe.shizuku.server.IShizukuService
+import java.util.concurrent.atomic.AtomicLong
 
 /** Runs the Apache-2.0 Shizuku-Next server inside LocalAdb, not in a separate app. */
 // The Shizuku manager-only API methods are restricted to the library group
@@ -56,6 +63,10 @@ internal object NativeShizukuManager {
     private const val TAG = "LocalAdbShizuku"
     private const val PROCESS_NAME = "localadb_shizuku_server"
     private val mutex = Mutex()
+    private val permissionMutex = Mutex()
+    // A permission prompt may outlive a lifecycle transition. Never submit it
+    // to a replacement Binder or after Stop/Quit/restart.
+    private val permissionEpoch = AtomicLong(0)
     private var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var launch: Job? = null
     @Volatile private var lastAttemptMs = 0L
@@ -214,6 +225,7 @@ internal object NativeShizukuManager {
         val app = context.applicationContext
         if (shuttingDown || AdbSettings.stopped(app)) return
         pendingStart = false
+        permissionEpoch.incrementAndGet()
         setManuallyStopped(app, true)
         launch?.cancel()
         ensureScope()
@@ -225,6 +237,7 @@ internal object NativeShizukuManager {
         LocalHelperDiagnostics.cancel()
         val app = context.applicationContext
         if (shuttingDown || AdbSettings.stopped(app)) return
+        permissionEpoch.incrementAndGet()
         setManuallyStopped(app, false)
         if (!AdbEngine.status.value.connected || !AdbTransport.isConnected) {
             state.update { it.copy(manuallyStopped = false, message =
@@ -316,6 +329,7 @@ internal object NativeShizukuManager {
             ensureValidOwnership(app)
             refresh(app)
             if (state.value.serviceReady) return
+            permissionEpoch.incrementAndGet()
             state.value = Status(starting = true,
                 message = "Verifying ADB shell and extracting bundled server…")
             check(AdbEngine.status.value.connected && AdbTransport.isConnected &&
@@ -453,47 +467,171 @@ internal object NativeShizukuManager {
         ).getOrNull().orEmpty().takeLast(5000).trim()
     }
 
-    /** Null means not verified, never interpret it as a denied Shizuku grant. */
-    fun granted(context: Context, uid: Int): Boolean? {
-        if (!state.value.serviceReady || uid < 0 ||
-            uid / 100_000 != Process.myUid() / 100_000 ||
-            !NativeShizukuLifecycle.sameAndroidUser(uid, Process.myUid()) ||
-            !ownerMatches(managerPermissionOwner(context), context.packageName)) return null
-        return runCatching {
-            val result = Shizuku.getFlagsForUid(uid, MASK_PERMISSION)
-            (result and FLAG_ALLOWED) == FLAG_ALLOWED
-        }.getOrNull()
+    /**
+     * Existing upstream AIDL interface, pinned to this verified Binder object.
+     * Never send a permission operation via a replacement/global cached proxy.
+     */
+    internal class PermissionAuthority internal constructor(
+        internal val binder: IBinder,
+        internal val service: IShizukuService,
+        internal val epoch: Long,
+    )
+
+    internal fun permissionAuthority(context: Context): PermissionAuthority? = runCatching {
+        ensureValidOwnership(context)
+        val epoch = permissionEpoch.get()
+        val binder = Shizuku.getBinder() ?: return@runCatching null
+        if (!binder.pingBinder() || !Shizuku.pingBinder()) return@runCatching null
+        val service = IShizukuService.Stub.asInterface(binder) ?: return@runCatching null
+        // These are fresh privileged-side observations on the exact generated
+        // AIDL interface, not cached Shizuku UI state.
+        val uid = service.getUid()
+        val version = service.getVersion()
+        if (uid != Process.SHELL_UID || version < 13 ||
+            !NativeShizukuLifecycle.binderVerified(true, uid, version)) return@runCatching null
+        PermissionAuthority(binder, service, epoch).takeIf { authorityCurrent(context, it) }
+    }.getOrNull()
+
+    internal fun authorityCurrent(context: Context, authority: PermissionAuthority): Boolean = runCatching {
+        ensureValidOwnership(context)
+        authority.epoch == permissionEpoch.get() &&
+            Shizuku.getBinder() === authority.binder && authority.binder.pingBinder()
+    }.getOrDefault(false)
+
+    private fun permissionRunning(context: Context): Boolean =
+        !shuttingDown && !AdbSettings.stopped(context) && !manuallyStopped(context) &&
+            !state.value.starting && !state.value.stopping
+
+    /** One verified Binder for the whole read-only UI scan; no per-UID setup. */
+    fun grantedBatch(context: Context, uids: Collection<Int>): Map<Int, Boolean?> {
+        if (!state.value.serviceReady) return emptyMap()
+        val candidates = uids.distinct()
+        if (candidates.size > 4096) return emptyMap()
+        val authority = permissionAuthority(context) ?: return emptyMap()
+        val result = candidates.associateWith { uid ->
+            if (uid < 0 || uid / 100_000 != Process.myUid() / 100_000 ||
+                !NativeShizukuLifecycle.sameAndroidUser(uid, Process.myUid())) null
+            else runCatching {
+                when (NativeShizukuLifecycle.permissionReadback(authority.service.getFlagsForUid(uid, MASK_PERMISSION))) {
+                    NativeShizukuLifecycle.PermissionReadback.ALLOWED -> true
+                    NativeShizukuLifecycle.PermissionReadback.ASK,
+                    NativeShizukuLifecycle.PermissionReadback.DENIED -> false
+                    NativeShizukuLifecycle.PermissionReadback.UNKNOWN -> null
+                }
+            }.getOrNull()
+        }
+        // A changed Binder or manager invalidates the whole observation.
+        return if (authorityCurrent(context, authority)) result else emptyMap()
     }
 
-    suspend fun changeGrant(context: Context, uid: Int, allow: Boolean): Result<Unit> =
+    /** Null means not verified, never interpret it as a denied Shizuku grant. */
+    fun granted(context: Context, uid: Int): Boolean? = grantedBatch(context, listOf(uid))[uid]
+
+    // Bound to the actual Binder at dialog creation and the actual package
+    // snapshot. A replacement server requires a fresh user confirmation.
+    internal class PermissionSelection internal constructor(
+        val target: ShizukuPermissionTarget,
+        internal val authority: PermissionAuthority,
+    )
+
+    suspend fun capturePermissionTarget(context: Context, packageName: String, uid: Int): Result<PermissionSelection> =
         withContext(Dispatchers.IO) {
-            try {
-                require(uid >= 0 && uid / 100_000 == Process.myUid() / 100_000 &&
-                    NativeShizukuLifecycle.sameAndroidUser(uid, Process.myUid()))
-                ensureValidOwnership(context)
-                check(state.value.serviceReady && Shizuku.pingBinder()) {
-                    "Native Shizuku manager is not connected"
+            runCatching {
+                check(state.value.serviceReady && permissionRunning(context)) { "Shizuku is unavailable." }
+                val authority = checkNotNull(permissionAuthority(context)) { "Shizuku is unavailable." }
+                val target = ShizukuPermissionTarget.capture(context, packageName, uid)
+                check(authorityCurrent(context, authority) && permissionRunning(context)) {
+                    "Shizuku changed. Reopen the permission prompt."
                 }
-                val requestedClient = context.packageManager.getPackagesForUid(uid).orEmpty().any { name ->
-                    runCatching {
-                        @Suppress("DEPRECATION")
-                        val packageInfo = context.packageManager.getPackageInfo(
-                            name, PackageManager.GET_PERMISSIONS)
-                        packageInfo.requestedPermissions?.contains(SHIZUKU_API_PERMISSION) == true
-                    }.getOrDefault(false)
-                }
-                require(requestedClient) { "App does not declare the Shizuku API permission" }
-                Shizuku.updateFlagsForUid(uid, MASK_PERMISSION,
-                    if (allow) FLAG_ALLOWED else FLAG_DENIED)
-                val verified = granted(context, uid)
-                check(verified == allow) { "Shizuku did not confirm this permission change" }
-                Result.success(Unit)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                Result.failure(failure)
+                PermissionSelection(target, authority)
             }
         }
+
+    suspend fun changeGrant(context: Context, selection: PermissionSelection, allow: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            permissionMutex.withLock {
+                try {
+                    ensureValidOwnership(context)
+                    val target = selection.target
+                    val authority = selection.authority
+                    require(authorityCurrent(context, authority)) { "Shizuku changed. Reopen the permission prompt." }
+                    val uid = authority.service.getUid()
+                    val version = authority.service.getVersion()
+                    check(uid == Process.SHELL_UID && version >= 13 &&
+                        NativeShizukuLifecycle.binderVerified(true, uid, version)) {
+                        "Shizuku no longer has verified shell UID 2000."
+                    }
+                    require(state.value.serviceReady && permissionRunning(context)) {
+                        "Shizuku is stopping, restarting or unavailable."
+                    }
+                    // The selection was re-resolved from Android before the
+                    // explicit confirmation dialog. Recheck immediately before
+                    // the existing UID-scoped upstream transaction.
+                    require(target.stillMatches(context)) { "App changed. Reopen the permission prompt." }
+                    require(authorityCurrent(context, authority)) { "Shizuku connection changed. Try again." }
+                    require(NativeShizukuLifecycle.permissionTargetObserved(target.uid, Process.myUid(),
+                        authorityCurrent = true, singlePackage = true, packageMatches = true,
+                        declared = true, identityMatches = true, explicitConsent = true,
+                        running = permissionRunning(context))) { "Permission target could not be verified." }
+                    currentCoroutineContext().ensureActive()
+                    require(authorityCurrent(context, authority) && permissionRunning(context)) {
+                        "Shizuku changed before the permission operation."
+                    }
+                    authority.service.updateFlagsForUid(target.uid, MASK_PERMISSION,
+                        if (allow) FLAG_ALLOWED else FLAG_DENIED)
+                    // Never claim a successful revoke on zero/conflicting bits,
+                    // never repeat or rollback onto a different UID/Binder.
+                    val verified = NativeShizukuLifecycle.permissionReadback(
+                        authority.service.getFlagsForUid(target.uid, MASK_PERMISSION))
+                    check(target.stillMatches(context) && authorityCurrent(context, authority) &&
+                        permissionRunning(context)) { "App or Shizuku changed; refresh to check access." }
+                    val expected = if (allow) NativeShizukuLifecycle.PermissionReadback.ALLOWED
+                        else NativeShizukuLifecycle.PermissionReadback.DENIED
+                    check(verified == expected) { "Shizuku did not confirm this exact permission change." }
+                    Result.success(Unit)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Result.failure(failure)
+                }
+            }
+        }
+
+    /** Reject an unverified protected prompt without ever granting or using a new Binder. */
+    internal fun denyUnverifiedPermissionPrompt(context: Context, authority: PermissionAuthority,
+                                               uid: Int, pid: Int, code: Int) {
+        if (uid < 0 || uid / 100_000 != Process.myUid() / 100_000 || pid <= 0 || code < 0 ||
+            !authorityCurrent(context, authority)) return
+        runCatching {
+            authority.service.dispatchPermissionConfirmationResult(uid, pid, code, Bundle().apply {
+                putBoolean(ShizukuApiConstants.REQUEST_PERMISSION_REPLY_ALLOWED, false)
+                putBoolean(ShizukuApiConstants.REQUEST_PERMISSION_REPLY_IS_ONETIME, true)
+            })
+        }
+    }
+
+    /**
+     * Reply solely to the existing protected manager intent on its original
+     * verified Binder. A stale identity/lifecycle request can never allow.
+     * Upstream checks the pending request UID/PID/code; no new grant endpoint.
+     */
+    internal fun answerPermissionPrompt(context: Context, authority: PermissionAuthority,
+                                        target: ShizukuPermissionTarget, requestPid: Int,
+                                        requestCode: Int, allow: Boolean, permanent: Boolean) {
+        if (requestPid <= 0 || requestCode < 0 || !authorityCurrent(context, authority)) return
+        val safeAllow = allow && target.stillMatches(context) && permissionRunning(context) &&
+            NativeShizukuLifecycle.permissionTargetObserved(target.uid, Process.myUid(),
+                authorityCurrent = true, singlePackage = true, packageMatches = true,
+                declared = true, identityMatches = true, explicitConsent = true, running = true)
+        if (!authorityCurrent(context, authority)) return
+        runCatching {
+            authority.service.dispatchPermissionConfirmationResult(
+                target.uid, requestPid, requestCode, Bundle().apply {
+                    putBoolean(ShizukuApiConstants.REQUEST_PERMISSION_REPLY_ALLOWED, safeAllow)
+                    putBoolean(ShizukuApiConstants.REQUEST_PERMISSION_REPLY_IS_ONETIME, !safeAllow || !permanent)
+                })
+        }
+    }
 
     /**
      * Quit must stop the embedded server *before* AdbEngine closes its shell
@@ -507,6 +645,7 @@ internal object NativeShizukuManager {
         LocalHelperDiagnostics.cancel()
         val previous = synchronized(this) {
             shuttingDown = true
+            permissionEpoch.incrementAndGet()
             pendingStart = false // Quit must not retain a deferred explicit start.
             launch.also { it?.cancel(); launch = null }
         }
