@@ -37,6 +37,8 @@ android {
     // The library ships stripped, verified JNI bytes; do not re-strip them.
     packaging.jniLibs.keepDebugSymbols += "**/libadb_frame_scan.so"
     packaging.jniLibs.keepDebugSymbols += "**/liblocaladb_shizuku_lifecycle.so"
+    // Regular NetworkCore transitive native library ships exactly as verified.
+    packaging.jniLibs.keepDebugSymbols += "**/libn2k02_network_jni.so"
     sourceSets.getByName("main").jniLibs.srcDir(generatedShizukuPolicy.get().asFile)
 
     buildFeatures { compose = true; buildConfig = true; aidl = true }
@@ -48,7 +50,7 @@ android {
 }
 dependencies {
     implementation("dev.n2k02:theme:0.1.21")
-    implementation("dev.n2k02:updater:0.1.54")
+    implementation("dev.n2k02:updater:0.1.0-exp-a75ac468a5bf")
     implementation("dev.n2k02:adb-core:0.1.0-exp-9caa17b8470c")
     implementation("androidx.compose.material3:material3:1.6.0-alpha03")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
@@ -70,7 +72,7 @@ val verifyComposeMaterial3RuntimeAbi = tasks.register("verifyComposeMaterial3Run
     description = "Fail the build if Material 3's compile and runtime versions diverge"
     doLast {
         val expected = "1.6.0-alpha03"
-        val sharedPins = mapOf("theme" to "0.1.21", "updater" to "0.1.54", "adb-core" to "0.1.0-exp-9caa17b8470c")
+        val sharedPins = mapOf("theme" to "0.1.21", "updater" to "0.1.0-exp-a75ac468a5bf", "networkcore" to "0.1.0-exp-0da0bf8b156e", "adb-core" to "0.1.0-exp-9caa17b8470c")
         listOf("debugCompileClasspath", "debugRuntimeClasspath", "releaseCompileClasspath", "releaseRuntimeClasspath").forEach { configurationName ->
             val resolvedModules = configurations.getByName(configurationName)
                 .incoming.resolutionResult.allComponents
@@ -103,10 +105,16 @@ val verifySharedUpdaterVersion = tasks.register("verifySharedUpdaterVersion") {
             .filter { it.group == "dev.n2k02" && it.name == "updater" }
             .mapNotNull { it.version }
         check(versions.isNotEmpty() && versions.all {
-            val v = it.split('.').map(String::toIntOrNull)
-            v.size == 3 && v.all { n -> n != null } &&
-                (v[0]!! > 0 || v[1]!! > 1 || (v[1] == 1 && v[2]!! >= 19))
-        }) { "Use pinned updater >= 0.1.19" }
+            if (it == "0.1.0-exp-a75ac468a5bf") {
+                // Explicit owner-approved immutable experimental package, with
+                // exact external artifact verification before all app builds.
+                System.getenv("GITHUB_REF_NAME") != "main"
+            } else {
+                val v = it.split('.').map(String::toIntOrNull)
+                v.size == 3 && v.all { n -> n != null } &&
+                    (v[0]!! > 0 || v[1]!! > 1 || (v[1] == 1 && v[2]!! >= 19))
+            }
+        }) { "Use pinned updater >= 0.1.19 or exact approved experimental package outside main" }
     }
 }
 tasks.matching { it.name == "preBuild" || it.name == "check" }.configureEach {
@@ -168,4 +176,37 @@ providers.gradleProperty("shizukuHostNativeDir").orNull?.let { directory ->
         systemProperty("java.library.path", project.file(directory).absolutePath)
         systemProperty("localadb.shizuku.native.required", "true")
     }
+}
+
+
+// Immutable reviewed updater + its regular transitive NetworkCore AAR. No
+// dependency substitution, classifier or unverified native library allowed.
+val verifiedNetworkCoreAar = layout.buildDirectory.file("verified-shared-packages/networkcore.aar")
+val verifyExperimentalUpdaterArtifacts = tasks.register("verifyExperimentalUpdaterArtifacts") {
+    group = "verification"
+    val updaterAar = configurations.detachedConfiguration(
+        dependencies.create("dev.n2k02:updater:0.1.0-exp-a75ac468a5bf@aar"))
+    updaterAar.isTransitive = false
+    val networkAar = configurations.detachedConfiguration(
+        dependencies.create("dev.n2k02:networkcore:0.1.0-exp-0da0bf8b156e@aar"))
+    networkAar.isTransitive = false
+    inputs.files(updaterAar, networkAar)
+    outputs.file(verifiedNetworkCoreAar)
+    doLast {
+        fun verify(file: java.io.File, expected: String, label: String) {
+            val actual = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                .joinToString("") { "%02x".format(it) }
+            check(actual == expected) { "$label AAR checksum mismatch: $actual" }
+            println("Verified $label AAR sha256=$actual")
+        }
+        verify(updaterAar.singleFile, "f3377ae899420df89815a68bd5febd8afcdb9c44ee3825d44e728d3f9254cbb1", "updater")
+        verify(networkAar.singleFile, "274d5549e4918b3be87618b368bcd51a68c9b189e5e4a87ead7b5eaf1c52bcb7", "regular NetworkCore")
+        val target = verifiedNetworkCoreAar.get().asFile
+        target.parentFile.mkdirs()
+        networkAar.singleFile.copyTo(target, overwrite = true)
+        verify(target, "274d5549e4918b3be87618b368bcd51a68c9b189e5e4a87ead7b5eaf1c52bcb7", "packaging source NetworkCore")
+    }
+}
+tasks.matching { it.name == "preBuild" || it.name == "check" }.configureEach {
+    dependsOn(verifyExperimentalUpdaterArtifacts)
 }

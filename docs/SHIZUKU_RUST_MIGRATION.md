@@ -144,8 +144,32 @@ private grant is changed. Local Stage2 evidence: five native Rust unit tests, st
 linked JNI Kotlin/source tests, 16 fallback tests, exact Android API35 compile
 checks of the test fixture and PackageManager/AIDL boundary with published
 13.1.5 interface, and all four local Android ELF builds (15,700 raw / 6,964
-deflated, 16KiB). Full CI and physical compatibility verification are still
-required.
+deflated, 16KiB). Stage 2 exact c890c853 also passed all four CI checks and its signed
+minified emulator proved real Deny/Allow, manual Revoke/Grant/Revoke and
+fresh independent client readback. Physical compatibility remains required.
+
+## Stage 3: bounded helper recovery policy
+
+The Rust policy computes the cumulative failure retry window (90, 180, 360,
+720, then at most 900 seconds), shadow-checked against Kotlin. The helper
+watchdog preserves the first attempt and explicit Start/Restart. It polls
+less often during long failure backoff, never changing ADB core's health
+policy. A verified live Binder resets failure history; an explicit retry
+can clear a confirmed integrity pause but does not weaken verification.
+The managed scheduler uses elapsed monotonic time from the completed failed
+start, not its beginning. A definite payload digest mismatch pauses automatic
+extraction until explicit retry. Missing/ambiguous digest readback cannot be
+accepted. No privileges, enrollment, permissions, existing server endpoint or
+consent path change. Stop and Quit remain authoritative.
+
+Local Stage 3 evidence: six Rust unit tests; strict release Clippy/format;
+26 linked JNI/source tests and 21 Kotlin-unavailable fallback tests. Native
+four-ABI ELF links all use 16KiB page alignment (16,612 bytes raw total,
+7,662 deflated). A synthetic one-hour repeated immediate failure workload
+changes helper polls from 360 to 68 and restarts from 40 to 7. These are
+simulation results, **not** actual phone battery or latency measurements.
+Signed minified emulator and subsequent physical device coverage remain
+required; this does not replace the existing Shizuku server.
 
 ## Compatibility and staged parity matrix
 

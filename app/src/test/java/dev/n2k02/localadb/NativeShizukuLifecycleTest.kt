@@ -14,12 +14,12 @@ class NativeShizukuLifecycleTest {
 
     @Test fun exhaustiveNativeAndKotlinParity() {
         val policy = NativeShizukuLifecycle
-        val values = longArrayOf(Long.MIN_VALUE, -1, 0, 1, 12, 13, 2000, 10_000, 59_999,
+        val values = longArrayOf(Long.MIN_VALUE, -1, 0, 1, 2, 4, 8, 9, 12, 13, 2000, 10_000, 59_999,
             60_000, 89_999, 90_000, 100_000, Int.MAX_VALUE.toLong(), Long.MAX_VALUE)
-        for (op in 0..10) {
+        for (op in 0..12) {
             for (flags in -1..129) {
                 for (a in values) {
-                    for (b in longArrayOf(-1, 0, 13, 2000, 112_345, Long.MAX_VALUE)) {
+                    for (b in longArrayOf(-1, 0, 13, 2000, 10_000, 30_000, 60_000, 90_000, 112_345, Long.MAX_VALUE)) {
                         assertEquals("op=$op flags=$flags a=$a b=$b",
                             policy.fallback(op, flags, a, b),
                             policy.evaluateForTesting(op, flags, a, b))

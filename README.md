@@ -67,6 +67,18 @@ Main navigation order: **Home · Apps · Adb · Settings · Quit**.
 The page header has one aligned icon/title and a compact, constrained
 LocalAdb logo/name; it never renders the 108dp launcher icon full-size.
 
+## Shared updater experimental dependency
+
+This experimental branch uses independently verified immutable updater
+`0.1.0-exp-a75ac468a5bf` and its regular transitive NetworkCore
+`0.1.0-exp-0da0bf8b156e`. The build checks the exact original AAR hashes,
+all four debug/release classpaths, regular native JNI bytes and 16KiB ELF
+alignment (no native TLS lab). This exact exception cannot publish a main
+build; switch to a reviewed stable shared release before stable approval.
+The disposable minified emulator exercises the actual Installed/build UI
+and restores the initial update channel, without fetching or installing an
+arbitrary public update.
+
 ## Native Shizuku (no extra manager app installed)
 
 The first original Rust migration stage runs LocalADB's bounded lifecycle

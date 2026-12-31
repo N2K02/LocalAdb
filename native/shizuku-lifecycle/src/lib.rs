@@ -20,6 +20,8 @@ const ADB_RETRY: i32 = 6;
 const SAME_ANDROID_USER: i32 = 7;
 const PERMISSION_READBACK: i32 = 8;
 const PERMISSION_TARGET: i32 = 9;
+const RETRY_DELAY: i32 = 10;
+const RECOVERY_POLL: i32 = 11;
 
 fn bit(flags: i32, n: u32) -> bool {
     flags & (1 << n) != 0
@@ -93,6 +95,27 @@ fn evaluate(op: i32, flags: i32, a: i64, b: i64) -> i64 {
                 && (0..=i64::from(i32::MAX)).contains(&b) =>
         {
             (flags == 127 && a / 100_000 == b / 100_000) as i64
+        }
+        // First failure retains the original 90-second retry. Further
+        // identical automatic failures back off with a fixed 15-minute cap.
+        RETRY_DELAY if flags == 0 && (0..=8).contains(&a) && b == 0 => match a {
+            0 | 1 => 90_000,
+            2 => 180_000,
+            3 => 360_000,
+            4 => 720_000,
+            _ => 900_000,
+        },
+        // Poll the local service less often only while a verified transport is
+        // already present and a known retry is not due. Intentional Stop or
+        // definite integrity failure never triggers additional launch attempts.
+        RECOVERY_POLL if flags & !1 == 0 && (0..=8).contains(&a) && b >= 0 => {
+            if bit(flags, 0) {
+                SLOWEST_MS
+            } else if a < 2 {
+                FIRST_MS
+            } else {
+                b.clamp(FIRST_MS, SLOWEST_MS)
+            }
         }
         _ => INVALID,
     }
@@ -215,6 +238,29 @@ mod tests {
         }
         assert_eq!(evaluate(PERMISSION_READBACK, 1, 2, 0), INVALID);
         assert_eq!(evaluate(PERMISSION_TARGET, 127, -1, 10_001), INVALID);
+    }
+
+    #[test]
+    fn adaptive_failure_pace_keeps_first_attempt_and_caps_repeats() {
+        let expected = [
+            90_000, 90_000, 180_000, 360_000, 720_000, 900_000, 900_000, 900_000, 900_000,
+        ];
+        for (n, delay) in expected.into_iter().enumerate() {
+            assert_eq!(evaluate(RETRY_DELAY, 0, n as i64, 0), delay);
+            for remaining in [0, 1, 10_000, 30_000, 60_000, i64::MAX] {
+                assert_eq!(evaluate(RECOVERY_POLL, 1, n as i64, remaining), SLOWEST_MS);
+                assert_eq!(
+                    evaluate(RECOVERY_POLL, 0, n as i64, remaining),
+                    if n < 2 {
+                        FIRST_MS
+                    } else {
+                        remaining.clamp(FIRST_MS, SLOWEST_MS)
+                    }
+                );
+            }
+        }
+        assert_eq!(evaluate(RETRY_DELAY, 0, 9, 0), INVALID);
+        assert_eq!(evaluate(RECOVERY_POLL, 0, 0, -1), INVALID);
     }
 
     #[test]

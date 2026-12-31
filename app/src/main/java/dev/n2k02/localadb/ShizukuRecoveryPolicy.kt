@@ -23,8 +23,10 @@ internal object ShizukuRecoveryPolicy {
         busy: Boolean,
         binderReady: Boolean,
         elapsedMs: Long,
-    ): Boolean = NativeShizukuLifecycle.shouldRecover(adbVerified, autoEnabled, manuallyStopped,
-        busy, binderReady, elapsedMs)
+        failedAttempts: Int = 0,
+    ): Boolean = elapsedMs >= NativeShizukuLifecycle.retryDelayMs(failedAttempts) &&
+        NativeShizukuLifecycle.shouldRecover(adbVerified, autoEnabled, manuallyStopped,
+            busy, binderReady, elapsedMs)
 
     /** A requested start waits for a verified ADB shell, and only for one. */
     fun keepPendingStart(wanted: Boolean, adbReady: Boolean): Boolean = NativeShizukuLifecycle.keepPending(wanted, adbReady)

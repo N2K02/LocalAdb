@@ -193,11 +193,14 @@ jobs:
           python3 scripts/verify_release_shizuku.py app/build/outputs/apk/release/app-release-unsigned.apk
           python3 scripts/test_verify_adb_native_apk.py
           python3 scripts/test_verify_shizuku_rust_apk.py
+          python3 scripts/test_verify_updater_network_apk.py
           python3 scripts/verify-shizuku-rust-apk.py app/build/outputs/apk/release/app-release-unsigned.apk app/build/generated/shizuku-policy-jni
+          python3 scripts/verify-updater-network-apk.py app/build/outputs/apk/release/app-release-unsigned.apk app/build/verified-shared-packages/networkcore.aar
           python3 scripts/verify-adb-native-apk.py app/build/outputs/apk/release/app-release-unsigned.apk arm64-v8a armeabi-v7a x86 x86_64
           if [ "$BUILD_VARIANT" = "Debug" ]; then
             python3 scripts/verify-adb-native-apk.py app/build/outputs/apk/debug/app-debug.apk arm64-v8a armeabi-v7a x86 x86_64
             python3 scripts/verify-shizuku-rust-apk.py app/build/outputs/apk/debug/app-debug.apk app/build/generated/shizuku-policy-jni
+            python3 scripts/verify-updater-network-apk.py app/build/outputs/apk/debug/app-debug.apk app/build/verified-shared-packages/networkcore.aar
           fi
           # Sign with the app's private key. It is stored encrypted in signing/keys.tar.enc and
           # unlocked with the SIGNING_PASSPHRASE repository secret, only for this step.
@@ -232,6 +235,7 @@ jobs:
           bash .github/scripts/release-version-contract.sh verify "$BADGING" || exit 1
           python3 scripts/verify-adb-native-apk.py "$APK_NAME.apk" arm64-v8a armeabi-v7a x86 x86_64
           python3 scripts/verify-shizuku-rust-apk.py "$APK_NAME.apk" app/build/generated/shizuku-policy-jni
+          python3 scripts/verify-updater-network-apk.py "$APK_NAME.apk" app/build/verified-shared-packages/networkcore.aar
           "$BT/zipalign" -c -P 16 4 "$APK_NAME.apk"
           SMOKE_BADGING=$("$BT/aapt2" dump badging app/build/outputs/apk/release/app-release-unsigned.apk) || exit 1
           bash .github/scripts/release-version-contract.sh verify-smoke "$SMOKE_BADGING" || exit 1

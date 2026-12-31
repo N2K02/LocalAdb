@@ -5,8 +5,11 @@ import re
 import subprocess
 import os
 import unittest
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from verify_shared_updater_pin import validate, UP, UP_SHA, NET_SHA
 
 class PublicReleaseContract(unittest.TestCase):
     def test_token_free_source(self):
@@ -18,12 +21,26 @@ class PublicReleaseContract(unittest.TestCase):
 
     def test_runtime_uses_public_release_adapter(self):
         build = (ROOT / 'app/build.gradle.kts').read_text()
-        versions = re.findall(r'dev.n2k02:updater:(\d+\.\d+\.\d+)', build)
-        self.assertTrue(versions)
-        self.assertTrue(all(tuple(map(int, v.split('.'))) >= (0, 1, 34) for v in versions))
+        settings = (ROOT / 'settings.gradle.kts').read_text()
+        self.assertTrue(validate(build, settings, minimum=(0, 1, 34)))
         for p in (ROOT / 'app/src').rglob('*.kt'):
             if '/test/' not in str(p):
                 self.assertNotIn('publishedSource = PublishedUpdateSource(', p.read_text(), str(p))
+
+    def test_exact_experimental_updater_exception_is_narrow(self):
+        build = (ROOT / 'app/build.gradle.kts').read_text()
+        settings = (ROOT / 'settings.gradle.kts').read_text()
+        self.assertEqual(validate(build, settings), [UP])
+        for changed in (build.replace(UP, "0.1.0-exp-unreviewed"), build.replace(UP_SHA, "bad"),
+                        build.replace(NET_SHA, "bad"), build.replace("dependsOn(verifyExperimentalUpdaterArtifacts)", "")):
+            with self.assertRaises(ValueError):
+                validate(changed, settings)
+        with self.assertRaises(ValueError):
+            validate(build, settings, stable=True)
+        with self.assertRaises(ValueError):
+            validate(build, settings.replace('"n2k02NetworkCore" to "networkcore"', ""))
+        old = build.replace(UP, "0.1.54")
+        self.assertEqual(validate(old, settings, stable=True), ["0.1.54"])
 
     def test_stable_has_one_automatic_trigger(self):
         build = (ROOT / '.github/workflows/build.yml').read_text()

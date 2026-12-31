@@ -18,6 +18,8 @@ internal object NativeShizukuLifecycle {
     internal const val SAME_ANDROID_USER = 7
     internal const val PERMISSION_READBACK = 8
     internal const val PERMISSION_TARGET = 9
+    internal const val RETRY_DELAY = 10
+    internal const val RECOVERY_POLL = 11
 
     private val used = AtomicBoolean(false)
     @Volatile private var enabled = try {
@@ -74,6 +76,15 @@ internal object NativeShizukuLifecycle {
             op == PERMISSION_TARGET && flags and 127.inv() == 0 &&
                 a in nonnegativeInt && b in nonnegativeInt ->
                 (flags == 127 && a / 100_000 == b / 100_000).number()
+            op == RETRY_DELAY && flags == 0 && a in 0L..8L && b == 0L -> when (a) {
+                0L, 1L -> 90_000L
+                2L -> 180_000L
+                3L -> 360_000L
+                4L -> 720_000L
+                else -> 900_000L
+            }
+            op == RECOVERY_POLL && flags and 1.inv() == 0 && a in 0L..8L && b >= 0 ->
+                if (bit(flags, 0)) 60_000L else if (a < 2) 10_000L else b.coerceIn(10_000L, 60_000L)
             else -> INVALID
         }
     }
@@ -150,4 +161,12 @@ internal object NativeShizukuLifecycle {
         evaluate(PERMISSION_TARGET, mask(authorityCurrent, 0) or mask(singlePackage, 1) or
             mask(packageMatches, 2) or mask(declared, 3) or mask(identityMatches, 4) or
             mask(explicitConsent, 5) or mask(running, 6), uid.toLong(), ownUid.toLong()) == 1L
+
+
+    fun retryDelayMs(failures: Int): Long =
+        evaluate(RETRY_DELAY, 0, failures.coerceIn(0, 8).toLong())
+
+    fun recoveryPollMs(failures: Int, remainingMs: Long, paused: Boolean): Long =
+        evaluate(RECOVERY_POLL, mask(paused, 0), failures.coerceIn(0, 8).toLong(),
+            remainingMs.coerceAtLeast(0))
 }

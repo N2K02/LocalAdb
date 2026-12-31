@@ -15,6 +15,7 @@ for attempt in 1 2; do
   fi
 done
 python3 scripts/ui_tour.py "$PKG" scripts/ui_tour.txt
+PYTHONPATH=scripts python3 scripts/live_updater_ui.py
 python3 scripts/reliability_smoke.py tap "$PKG" Settings
 python3 scripts/reliability_smoke.py appearance "$PKG" ui-tour settings-dark-large "Settings"
 python3 scripts/reliability_smoke.py tap "$PKG" Home

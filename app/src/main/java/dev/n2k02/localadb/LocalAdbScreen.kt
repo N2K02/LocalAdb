@@ -337,6 +337,13 @@ private fun HomePage(modifier: Modifier) {
                 Text(shizuku.startDurationMs?.let { "Last verified start: ${it} ms" }
                     ?: "Start duration unavailable", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (shizuku.integrityRetryBlocked) Text(
+                    "Automatic retry paused after confirmed payload checksum mismatch. Restart to retry.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                else if (shizuku.recoveryFailures > 0) Text(
+                    "Recent failed starts: " + shizuku.recoveryFailures + " · Adaptive retry",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // Three compact controls share one row; their full actions remain available.
                 Row(Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

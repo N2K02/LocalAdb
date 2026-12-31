@@ -52,6 +52,8 @@ internal object NativeShizukuManager {
         val diagnostics: String = "",
         val lifecycleBackend: String = NativeShizukuLifecycle.backendLabel,
         val startDurationMs: Long? = null,
+        val recoveryFailures: Int = 0,
+        val integrityRetryBlocked: Boolean = false,
         val shellUid: Int? = null,
         val message: String = "Shizuku server not started.",
     )
@@ -70,6 +72,7 @@ internal object NativeShizukuManager {
     private var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var launch: Job? = null
     @Volatile private var lastAttemptMs = 0L
+    private val failureBudget = AdaptiveFailureBudget()
     @Volatile private var shuttingDown = false
     /** An authorized START that arrived before ADB was verified; the verified shell completes it. */
     private var pendingStart = false
@@ -129,11 +132,15 @@ internal object NativeShizukuManager {
     fun refresh(context: Context) {
         if (shuttingDown) return
         val ready = binderReady(context)
+        if (ready) failureBudget.verifiedReady()
+        val recovery = failureBudget.snapshot()
         val stopped = manuallyStopped(context)
         state.update { old ->
             old.copy(
                 serviceReady = ready,
                 lifecycleBackend = NativeShizukuLifecycle.backendLabel,
+                recoveryFailures = recovery.failures,
+                integrityRetryBlocked = recovery.integrityBlocked,
                 startDurationMs = old.startDurationMs.takeIf { ready },
                 shellUid = if (ready) Process.SHELL_UID else null,
                 manuallyStopped = stopped,
@@ -163,8 +170,12 @@ internal object NativeShizukuManager {
         val app = context.applicationContext
         if (shuttingDown || AdbSettings.stopped(app)) return
         // Authenticated external START is an explicit user-authorized resume.
-        if (explicit) setManuallyStopped(app, false)
+        if (explicit) {
+            setManuallyStopped(app, false)
+            failureBudget.explicitRetry()
+        }
         val wanted = explicit || pendingStart
+        if (!wanted && failureBudget.snapshot().integrityBlocked) return
         val previous = launch
         when (NativeShizukuLifecycle.queuePlan(wanted, autostart(app),
             manuallyStopped(app), previous?.isCompleted == false)) {
@@ -205,18 +216,29 @@ internal object NativeShizukuManager {
         val app = context.applicationContext
         if (shuttingDown || AdbSettings.stopped(app)) return
         refresh(app)
-        val sinceLastAttempt = if (lastAttemptMs == 0L) Long.MAX_VALUE
-            else (SystemClock.elapsedRealtime() - lastAttemptMs).coerceAtLeast(0)
+        val recovery = failureBudget.snapshot()
+        if (recovery.integrityBlocked) return
+        val sinceLastAttempt = failureBudget.elapsedMs(SystemClock.elapsedRealtime(), lastAttemptMs)
         if (!ShizukuRecoveryPolicy.shouldRecover(
                 adbVerified = AdbEngine.status.value.connected && AdbTransport.isConnected,
                 autoEnabled = autostart(app),
                 manuallyStopped = manuallyStopped(app),
                 busy = launch?.isCompleted == false,
                 binderReady = state.value.serviceReady,
-                elapsedMs = sinceLastAttempt
+                elapsedMs = sinceLastAttempt,
+                failedAttempts = recovery.failures
             )) return
-        Log.i(TAG, "Shizuku binder unhealthy; automatic retry after backoff")
+        Log.i(TAG, "Shizuku binder unhealthy; automatic retry after bounded backoff")
         start(app)
+    }
+
+    /** Only helper Binder monitoring adapts; ADB core's own health policy is unchanged. */
+    fun adaptiveCheckPace(context: Context, base: Long, adbVerifiedAndWatchdog: Boolean): Long {
+        if (!adbVerifiedAndWatchdog || state.value.serviceReady) return base
+        val recovery = failureBudget.snapshot()
+        val paused = recovery.integrityBlocked || manuallyStopped(context) || !autostart(context)
+        return NativeShizukuLifecycle.recoveryPollMs(recovery.failures,
+            failureBudget.remainingMs(SystemClock.elapsedRealtime(), lastAttemptMs), paused)
     }
 
     /** Explicit Stop disables auto-restart until the user asks to Restart. */
@@ -238,6 +260,7 @@ internal object NativeShizukuManager {
         val app = context.applicationContext
         if (shuttingDown || AdbSettings.stopped(app)) return
         permissionEpoch.incrementAndGet()
+        failureBudget.explicitRetry()
         setManuallyStopped(app, false)
         if (!AdbEngine.status.value.connected || !AdbTransport.isConnected) {
             state.update { it.copy(manuallyStopped = false, message =
@@ -325,6 +348,8 @@ internal object NativeShizukuManager {
         lastAttemptMs = SystemClock.elapsedRealtime()
         val dir = serverDirectory(app)
         val file = dir + "/base.apk"
+        var verifiedShell = false
+        var confirmedDigestMismatch = false
         try {
             ensureValidOwnership(app)
             refresh(app)
@@ -336,6 +361,7 @@ internal object NativeShizukuManager {
                 AdbTransport.exec("id -u", 3_000).getOrNull()?.trim() == "2000") {
                 "Connect authorized local ADB shell UID 2000 before starting Shizuku"
             }
+            verifiedShell = true
             check(app.packageName.matches(Regex("[A-Za-z0-9_.]+"))) {
                 "Invalid package name"
             }
@@ -347,7 +373,9 @@ internal object NativeShizukuManager {
                 ".tmp && mv -f " + file + ".tmp " + file +
                 " && sha256sum " + file
             val digestResult = AdbTransport.exec(extraction, 55_000).getOrThrow()
-            check(digestResult.lines().any { it.trim().startsWith(SERVER_SHA256 + " ") }) {
+            val digestReadback = AdaptiveFailureBudget.digestReadback(digestResult, SERVER_SHA256, file)
+            confirmedDigestMismatch = digestReadback == AdaptiveFailureBudget.Companion.DigestReadback.MISMATCH
+            check(digestReadback == AdaptiveFailureBudget.Companion.DigestReadback.VERIFIED) {
                 "Shizuku payload checksum mismatch or extraction failed"
             }
 
@@ -413,6 +441,7 @@ internal object NativeShizukuManager {
             var lastReport = -1
             while (SystemClock.elapsedRealtime() < deadline) {
                 if (binderReady(app)) {
+                    failureBudget.verifiedReady()
                     state.value = Status(serviceReady = true, shellUid = Process.SHELL_UID,
                         startDurationMs = (SystemClock.elapsedRealtime() - lastAttemptMs).coerceAtLeast(0),
                         message = "Bundled Shizuku server connected · UID 2000")
@@ -435,7 +464,10 @@ internal object NativeShizukuManager {
                 message = "Shizuku start was interrupted") }
             throw cancelled
         } catch (failure: Exception) {
-            val detail = if (AdbEngine.status.value.connected &&
+            failureBudget.failed(SystemClock.elapsedRealtime(), confirmedDigestMismatch)
+            val recovery = failureBudget.snapshot()
+            // Do not inspect old shell output if ownership/UID verification failed.
+            val detail = if (verifiedShell && AdbEngine.status.value.connected &&
                 AdbTransport.isConnected) readFailureDiagnostics(dir, app.packageName) else ""
             val message = (failure.localizedMessage ?: "Shizuku startup failed").take(240)
             // Raw server output stays in the existing local, bounded diagnostics
@@ -443,6 +475,7 @@ internal object NativeShizukuManager {
             Log.e(TAG, "Shizuku startup failed (" + failure.javaClass.simpleName + ")")
             if (detail.isNotBlank()) Log.i(TAG, "Bounded startup diagnostics available in app")
             state.value = Status(message = message, diagnostics = detail,
+                recoveryFailures = recovery.failures, integrityRetryBlocked = recovery.integrityBlocked,
                 manuallyStopped = manuallyStopped(app))
         } finally {
             state.update { it.copy(starting = false) }
