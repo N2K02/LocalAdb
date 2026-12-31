@@ -13,10 +13,14 @@ class ShizukuCollapsedCardTest {
         val header = source.indexOf("title = \"Shizuku server\"")
         val guard = source.indexOf("if (shizukuExpanded) {", header)
         assertTrue(header >= 0 && guard > header)
-        listOf("Binder", "Shell", "Clients", "ADB grants").forEach { label ->
+        listOf("Binder", "Shell", "Eligible apps", "ADB grants").forEach { label ->
             val metric = source.indexOf("HomeMetric(\"$label\"", header)
             assertTrue("$label must remain outside collapsed section", metric in (header + 1) until guard)
         }
+        // The count is a PackageManager scan of eligible API-declaring apps,
+        // not a server-side live Binder session count.
+        assertTrue(source.contains("available.count { it.shizukuClient }"))
+        assertTrue(source.indexOf("HomeMetric(\"Eligible apps\"", header) < guard)
         val stop = source.indexOf("NativeShizukuManager.stop(context)", guard)
         val restart = source.indexOf("NativeShizukuManager.restart(context)", guard)
         val helper = source.indexOf("LocalHelperDiagnostics.start(context)", guard)

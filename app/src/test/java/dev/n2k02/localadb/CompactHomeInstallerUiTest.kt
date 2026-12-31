@@ -18,7 +18,7 @@ class CompactHomeInstallerUiTest {
         assertTrue(home.contains("HomeMetric(\"Pairing\""))
         assertTrue(home.contains("HomeMetric(\"Transport\""))
         assertTrue(home.contains("HomeMetric(\"Discovery\""))
-        assertTrue(home.contains("HomeMetric(\"Clients\""))
+        assertTrue(home.contains("HomeMetric(\"Eligible apps\""))
         assertTrue(home.contains("HomeMetric(\"ADB grants\""))
         assertTrue(ui.contains("Two-line metrics preserve the 1×4 Home summary"))
         assertTrue(ui.contains("horizontalArrangement = Arrangement.spacedBy(3.dp)"))
