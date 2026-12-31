@@ -41,6 +41,6 @@ class AdbBrokenStreamRecoveryTest {
             .first { it.isFile }.readText()
         assertTrue(build.contains("dev.n2k02:theme:0.1.21"))
         assertTrue(build.contains("dev.n2k02:updater:0.1.52"))
-        assertTrue(build.contains("dev.n2k02:adb-core:0.1.11"))
+        assertTrue(build.contains("dev.n2k02:adb-core:0.1.12"))
     }
 }
