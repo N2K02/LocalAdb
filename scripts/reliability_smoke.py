@@ -155,7 +155,21 @@ def appearance(pkg, out, name, labels):
         time.sleep(3)
 
 
+def adb_only_report(labels, server_running):
+    if server_running:
+        raise RuntimeError("Shizuku started while the user had deliberately stopped it")
+    return any("Since the last restart: ADB was back by" in label for label in labels)
+
+
 def self_test():
+    assert adb_only_report(["Since the last restart: ADB was back by 9:00"], False)
+    assert not adb_only_report(["Since the last restart: waiting for Wi-Fi"], False)
+    try:
+        adb_only_report(["Since the last restart: ADB was back by 9:00"], True)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Unexpected Shizuku restart was accepted")
     assert fits((0, 0, 10, 10), 10, 10)
     assert not fits((0, 0, 11, 10), 10, 10)
     assert number(r"TOTAL PSS:\s*(\d+)", "TOTAL PSS: 123 TOTAL RSS: 9") == 123
