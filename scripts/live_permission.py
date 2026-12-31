@@ -37,6 +37,28 @@ def prompt(response):
     until("fixture reflects explicit " + response, shows(expected), 30)
 
 
+def consent_switch(nodes, label):
+    """Resolve Compose's synthetic label child to its real toggleable ancestor.
+
+    Compose deliberately emits content-description-only virtual children for
+    merged semantics. They are not the action node and have no checked state.
+    A unique, app-owned, checkable ancestor in the same snapshot must own the
+    label; no coordinate guess, adjacent control or stale snapshot is accepted.
+    """
+    parents = {child: parent for parent in nodes for child in parent}
+    matches = set()
+    for leaf in nodes:
+        if leaf.get("content-desc") != label or leaf.get("package") != PKG:
+            continue
+        candidate = leaf
+        while candidate is not None and candidate.get("package") == PKG:
+            if candidate.get("checkable") == "true":
+                matches.add(candidate)
+                break
+            candidate = parents.get(candidate)
+    return next(iter(matches)) if len(matches) == 1 else None
+
+
 def change_manager_grant(allow):
     ui.adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity")
     tap("Apps")
@@ -60,9 +82,9 @@ def change_manager_grant(allow):
     # displayed state and actual accessibility state to agree.
     expected_before = "Not authorized" if allow else "Authorized by Shizuku"
     until("manager verifies pre-operation readback", shows(expected_before), 20)
-    node = ui.wait_for("Shizuku access for " + FIXTURE, 15)
-    if node is None:
-        fail("fixture switch disappeared after readback")
+    node = consent_switch(ui.nodes(), "Shizuku access for " + FIXTURE)
+    if node is None or node.get("enabled") != "true":
+        fail("actual app-owned checkable fixture switch disappeared after readback")
     observed = {k: node.get(k) for k in ("class", "enabled", "checkable", "checked")}
     print("Fixture accessible switch:", observed, flush=True)
     if node.get("checkable") != "true" or node.get("checked") != ("false" if allow else "true"):
