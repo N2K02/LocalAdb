@@ -21,7 +21,9 @@ def validate(source, settings, minimum=(0, 1, 19), stable=False):
     if UP in versions:
         if stable or versions != [UP]:
             raise ValueError("Exact experimental updater is not a stable or mixed dependency")
-        for marker in (UP_SHA, NET_SHA, f'"networkcore" to "{NET}"',
+        for marker in (UP_SHA, NET_SHA, f'val networkCoreVersion = "{NET}"', 'configurationName.endsWith("RuntimeClasspath")',
+                       'requested.version == networkCoreVersion', 'selected.version == networkCoreVersion',
+                       'check(core.size == 1)',
                        f'dev.n2k02:updater:{UP}@aar', f'dev.n2k02:networkcore:{NET}@aar',
                        'updaterAar.isTransitive = false', 'networkAar.isTransitive = false',
                        'dependsOn(verifyExperimentalUpdaterArtifacts)'):

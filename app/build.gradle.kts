@@ -72,11 +72,10 @@ val verifyComposeMaterial3RuntimeAbi = tasks.register("verifyComposeMaterial3Run
     description = "Fail the build if Material 3's compile and runtime versions diverge"
     doLast {
         val expected = "1.6.0-alpha03"
-        val sharedPins = mapOf("theme" to "0.1.21", "updater" to "0.1.0-exp-a75ac468a5bf", "networkcore" to "0.1.0-exp-0da0bf8b156e", "adb-core" to "0.1.0-exp-9caa17b8470c")
+        val sharedPins = mapOf("theme" to "0.1.21", "updater" to "0.1.0-exp-a75ac468a5bf", "adb-core" to "0.1.0-exp-9caa17b8470c")
         listOf("debugCompileClasspath", "debugRuntimeClasspath", "releaseCompileClasspath", "releaseRuntimeClasspath").forEach { configurationName ->
-            val resolvedModules = configurations.getByName(configurationName)
-                .incoming.resolutionResult.allComponents
-                .mapNotNull { it.moduleVersion }
+            val resolution = configurations.getByName(configurationName).incoming.resolutionResult
+            val resolvedModules = resolution.allComponents.mapNotNull { it.moduleVersion }
             val selectedVersions = resolvedModules
                 .filter { it.group == "androidx.compose.material3" && it.name == "material3" }
                 .map { it.version }
@@ -91,6 +90,30 @@ val verifyComposeMaterial3RuntimeAbi = tasks.register("verifyComposeMaterial3Run
                 check(versions == listOf(pin)) {
                     "$configurationName resolved dev.n2k02:$name $versions instead of $pin"
                 }
+            }
+            // Updater's regular NetworkCore is a runtime-only implementation,
+            // not a LocalADB API. Verify the exact selected runtime component
+            // and actual published updater dependency edge; don't introduce
+            // a redundant app-level dependency to satisfy a compile check.
+            val networkCoreVersion = "0.1.0-exp-0da0bf8b156e"
+            val core = resolvedModules.filter { it.group == "dev.n2k02" && it.name == "networkcore" }
+            check(core.all { it.version == networkCoreVersion }) {
+                "$configurationName resolved unexpected NetworkCore $core"
+            }
+            if (configurationName.endsWith("RuntimeClasspath")) {
+                check(core.size == 1) { "$configurationName missing updater's transitive NetworkCore" }
+                check(resolution.allDependencies.filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>().any { edge ->
+                    val parent = edge.from.moduleVersion
+                    val selected = edge.selected.moduleVersion
+                    val requested = edge.requested as? org.gradle.api.artifacts.component.ModuleComponentSelector
+                    parent?.group == "dev.n2k02" && parent.name == "updater" &&
+                        parent.version == "0.1.0-exp-a75ac468a5bf" &&
+                        requested?.group == "dev.n2k02" && requested.module == "networkcore" &&
+                        requested.version == networkCoreVersion &&
+                        selected?.group == "dev.n2k02" && selected.name == "networkcore" &&
+                        selected.version == networkCoreVersion
+                }) { "$configurationName missing exact updater -> NetworkCore runtime dependency" }
+                logger.lifecycle("$configurationName verified updater runtime edge to NetworkCore $networkCoreVersion")
             }
         }
         println("Compose Material 3 compile/runtime ABI verified at $expected; shared pins $sharedPins")

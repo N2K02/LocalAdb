@@ -72,7 +72,8 @@ LocalAdb logo/name; it never renders the 108dp launcher icon full-size.
 This experimental branch uses independently verified immutable updater
 `0.1.0-exp-a75ac468a5bf` and its regular transitive NetworkCore
 `0.1.0-exp-0da0bf8b156e`. The build checks the exact original AAR hashes,
-all four debug/release classpaths, regular native JNI bytes and 16KiB ELF
+updater on all four debug/release classpaths, exact transitive NetworkCore
+runtime dependency edge, regular native JNI bytes and 16KiB ELF
 alignment (no native TLS lab). This exact exception cannot publish a main
 build; switch to a reviewed stable shared release before stable approval.
 The disposable minified emulator exercises the actual Installed/build UI
