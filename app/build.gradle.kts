@@ -37,24 +37,54 @@ android {
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 dependencies {
-    implementation("dev.n2k02:theme:0.1.20")
-    implementation("dev.n2k02:updater:0.1.49")
-    implementation("dev.n2k02:adb-core:0.1.8")
-    implementation("androidx.compose.material3:material3:1.6.0-alpha01")
+    implementation("dev.n2k02:theme:0.1.21")
+    implementation("dev.n2k02:updater:0.1.52")
+    implementation("dev.n2k02:adb-core:0.1.11")
+    implementation("androidx.compose.material3:material3:1.6.0-alpha03")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
-    implementation("androidx.activity:activity-compose:1.11.0")
+    implementation("androidx.activity:activity-compose:1.13.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
     implementation("org.bouncycastle:bcprov-jdk15to18:1.87")
     implementation("org.bouncycastle:bcpkix-jdk15to18:1.87")
-    implementation("org.conscrypt:conscrypt-android:2.9.0")
+    implementation("org.conscrypt:conscrypt-android:2.10.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 }
+val verifyComposeMaterial3RuntimeAbi = tasks.register("verifyComposeMaterial3RuntimeAbi") {
+    group = "verification"
+    description = "Fail the build if Material 3's compile and runtime versions diverge"
+    doLast {
+        val expected = "1.6.0-alpha03"
+        val sharedPins = mapOf("theme" to "0.1.21", "updater" to "0.1.52", "adb-core" to "0.1.11")
+        listOf("debugCompileClasspath", "debugRuntimeClasspath", "releaseCompileClasspath", "releaseRuntimeClasspath").forEach { configurationName ->
+            val resolvedModules = configurations.getByName(configurationName)
+                .incoming.resolutionResult.allComponents
+                .mapNotNull { it.moduleVersion }
+            val selectedVersions = resolvedModules
+                .filter { it.group == "androidx.compose.material3" && it.name == "material3" }
+                .map { it.version }
+                .distinct()
+            check(selectedVersions == listOf(expected)) {
+                "$configurationName resolved Material 3 $selectedVersions instead of $expected; " +
+                    "this can crash ModalBottomSheet with NoSuchMethodError."
+            }
+            sharedPins.forEach { (name, pin) ->
+                val versions = resolvedModules.filter { it.group == "dev.n2k02" && it.name == name }
+                    .map { it.version }.distinct()
+                check(versions == listOf(pin)) {
+                    "$configurationName resolved dev.n2k02:$name $versions instead of $pin"
+                }
+            }
+        }
+        println("Compose Material 3 compile/runtime ABI verified at $expected; shared pins $sharedPins")
+    }
+}
+
 val verifySharedUpdaterVersion = tasks.register("verifySharedUpdaterVersion") {
     group = "verification"
     doLast {
@@ -71,6 +101,7 @@ val verifySharedUpdaterVersion = tasks.register("verifySharedUpdaterVersion") {
 }
 tasks.matching { it.name == "preBuild" || it.name == "check" }.configureEach {
     dependsOn(verifySharedUpdaterVersion)
+    dependsOn(verifyComposeMaterial3RuntimeAbi)
 }
 
 

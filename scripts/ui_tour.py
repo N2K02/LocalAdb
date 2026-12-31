@@ -155,7 +155,8 @@ def main():
         elif action == "wait":
             time.sleep(float(value))
         elif action == "shot":
-            shot(value)
+            from reliability_smoke import capture
+            capture(package, out, value)
             print("  shows:", " | ".join(t for n in nodes() if (t := n.get("text") or n.get("content-desc"))), flush=True)
         else:
             raise SystemExit(f"Unknown step: {line}")
