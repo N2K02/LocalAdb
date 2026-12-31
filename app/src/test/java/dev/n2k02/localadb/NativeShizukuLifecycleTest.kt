@@ -16,7 +16,7 @@ class NativeShizukuLifecycleTest {
         val policy = NativeShizukuLifecycle
         val values = longArrayOf(Long.MIN_VALUE, -1, 0, 1, 2, 4, 8, 9, 12, 13, 2000, 10_000, 59_999,
             60_000, 89_999, 90_000, 100_000, Int.MAX_VALUE.toLong(), Long.MAX_VALUE)
-        for (op in 0..12) {
+        for (op in 0..13) {
             for (flags in -1..129) {
                 for (a in values) {
                     for (b in longArrayOf(-1, 0, 13, 2000, 10_000, 30_000, 60_000, 90_000, 112_345, Long.MAX_VALUE)) {
@@ -118,7 +118,9 @@ class NativeShizukuLifecycleTest {
         assertTrue(manager.contains("PermissionSelection(target, authority)"))
         assertTrue(manager.contains("val authority = selection.authority"))
         assertTrue(manager.contains("if (authorityCurrent(context, authority)) result else emptyMap()"))
-        assertTrue(manager.contains("val safeAllow = allow && target.stillMatches(context)"))
+        assertTrue(manager.contains("val safeAllow = allow && claim == ShizukuConsentTicket.Claim.FRESH"))
+        assertTrue(manager.contains("target.stillMatches(context) && permissionRunning(context)"))
+        assertTrue(manager.contains("ticket.stillFresh(SystemClock.elapsedRealtime())"))
         assertTrue(prompt.contains("savedInstanceState != null && retained == null"))
         assertTrue(prompt.contains("retained.answered"))
         assertTrue(prompt.contains("retained.target.stillMatches(this)"))

@@ -22,6 +22,8 @@ const PERMISSION_READBACK: i32 = 8;
 const PERMISSION_TARGET: i32 = 9;
 const RETRY_DELAY: i32 = 10;
 const RECOVERY_POLL: i32 = 11;
+const CONSENT_FRESH: i32 = 12;
+const CONSENT_MAX_AGE_MS: i64 = 300_000;
 
 fn bit(flags: i32, n: u32) -> bool {
     flags & (1 << n) != 0
@@ -117,6 +119,9 @@ fn evaluate(op: i32, flags: i32, a: i64, b: i64) -> i64 {
                 b.clamp(FIRST_MS, SLOWEST_MS)
             }
         }
+        // Monotonic, process-local consent freshness only. Actual user,
+        // package and original Binder identity are checked in Android.
+        CONSENT_FRESH if flags == 0 && a >= 0 && b >= a => (b - a <= CONSENT_MAX_AGE_MS) as i64,
         _ => INVALID,
     }
 }
@@ -152,6 +157,18 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn consent_freshness_is_bounded_and_monotonic() {
+        assert_eq!(evaluate(CONSENT_FRESH, 0, 0, 0), 1);
+        assert_eq!(evaluate(CONSENT_FRESH, 0, 10, 300_010), 1);
+        assert_eq!(evaluate(CONSENT_FRESH, 0, 10, 300_011), 0);
+        assert_eq!(evaluate(CONSENT_FRESH, 0, 10, 9), INVALID);
+        assert_eq!(evaluate(CONSENT_FRESH, 0, -1, 5), INVALID);
+        assert_eq!(evaluate(CONSENT_FRESH, 0, 0, i64::MAX), 0);
+        assert_eq!(evaluate(CONSENT_FRESH, 0, i64::MAX, i64::MAX), 1);
+        assert_eq!(evaluate(CONSENT_FRESH, 1, 0, 0), INVALID);
+    }
 
     #[test]
     fn exhaustive_boolean_contracts() {

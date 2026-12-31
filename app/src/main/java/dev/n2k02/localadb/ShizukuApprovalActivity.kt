@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.ViewModel
@@ -21,6 +22,8 @@ internal class ShizukuApprovalSessionModel : ViewModel() {
         val target: ShizukuPermissionTarget,
         val pid: Int,
         val code: Int,
+        val ticket: ShizukuConsentTicket = ShizukuConsentTicket.protectedPrompt(
+            SystemClock.elapsedRealtime(), target.uid, pid, code, authority.epoch),
         var answered: Boolean = false,
     )
     internal var request: Request? = null
@@ -42,7 +45,7 @@ class ShizukuApprovalActivity : ComponentActivity() {
             if (!request.answered) {
                 request.answered = true
                 NativeShizukuManager.answerPermissionPrompt(this, request.authority,
-                    request.target, request.pid, request.code, allow, permanent)
+                    request.target, request.pid, request.code, request.ticket, allow, permanent)
             }
         }
         finish()
@@ -128,7 +131,8 @@ class ShizukuApprovalActivity : ComponentActivity() {
                     text = { Text(
                         "$label (" + target.packageName + ") is requesting privileged " +
                         "Shizuku API access with Android shell UID 2000. " +
-                        "Only grant this to an app you trust."
+                        "Only grant this to an app you trust. This confirmation is valid for five minutes. " +
+                        "If it expires, request access again."
                     ) },
                     confirmButton = {
                         TextButton(onClick = { respond(true, true) }) {

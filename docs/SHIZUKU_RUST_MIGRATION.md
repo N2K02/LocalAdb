@@ -168,8 +168,35 @@ four-ABI ELF links all use 16KiB page alignment (16,612 bytes raw total,
 7,662 deflated). A synthetic one-hour repeated immediate failure workload
 changes helper polls from 360 to 68 and restarts from 40 to 7. These are
 simulation results, **not** actual phone battery or latency measurements.
-Signed minified emulator and subsequent physical device coverage remain
-required; this does not replace the existing Shizuku server.
+Stage 3 exact 9e6f5b2 also passed all four CI jobs and signed/minified
+release emulator: exact updater runtime edge, digest and native payload,
+actual Installed/build and channel restore, existing real client consent
+and manual Revoke/Grant/Revoke, live ADB and boot/recovery. Physical device
+coverage remains required; this does not replace the existing Shizuku server.
+
+## Stage 4: one-use, time-bounded in-memory confirmation
+
+Rust evaluates a five-minute monotonic freshness bound (with an identical
+Kotlin shadow fallback and fail-closed malformed/backwards time). The
+existing Android manager holds one process-local atomic ticket bound to the
+original UID/PID/request code and Binder epoch. A manual manager decision
+has only its existing UID and Binder epoch; it does not impersonate a
+protected request. Different or repeated events cannot authorize or resend
+an action. A confirmed protected request that has expired may only receive
+an explicit denial on its original verified Binder; there is no new
+persistent grant, new prompt entrypoint, permission API, or authorization
+registry. Android package/certificate/install identity and upstream pending
+request validation remain authoritative. Reopening a manual confirmation is
+required after expiry. Rotation retains the original ticket; process death
+cannot restore it. No wall clock adjustment can refresh a ticket.
+
+Local evidence: seven Rust tests and strict format/release Clippy, 30 linked
+JNI/source tests and 30 missing-JNI fallback tests, including 64 concurrent
+claims with exactly one successful consumption; different UID/PID/code/epoch,
+replay, expiry/clock rollback and extreme scalar tests. All four linked
+Android ELF builds use 16KiB page alignment. Full Android manager compilation,
+signed minified emulator consent and physical parity still required; the
+existing Shizuku-Next server is not replaced.
 
 ## Compatibility and staged parity matrix
 

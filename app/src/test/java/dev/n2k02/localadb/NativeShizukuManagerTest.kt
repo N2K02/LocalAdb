@@ -60,7 +60,9 @@ class NativeShizukuManagerTest {
         assertTrue(file.contains("NativeShizukuManager.answerPermissionPrompt"))
         val manager = java.io.File("src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt").readText()
         assertTrue(manager.contains("authority.service.dispatchPermissionConfirmationResult"))
-        assertTrue(manager.contains("val safeAllow = allow && target.stillMatches(context)"))
+        assertTrue(manager.contains("val safeAllow = allow && claim == ShizukuConsentTicket.Claim.FRESH"))
+        assertTrue(manager.contains("target.stillMatches(context) && permissionRunning(context)"))
+        assertTrue(manager.contains("ticket.stillFresh(SystemClock.elapsedRealtime())"))
     }
 
     @Test fun verifiedSharedCoreStartsShizukuAndQuitStopsItFirst() {

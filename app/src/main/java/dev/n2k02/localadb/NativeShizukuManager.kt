@@ -565,6 +565,8 @@ internal object NativeShizukuManager {
     internal class PermissionSelection internal constructor(
         val target: ShizukuPermissionTarget,
         internal val authority: PermissionAuthority,
+        internal val ticket: ShizukuConsentTicket = ShizukuConsentTicket.manual(
+            SystemClock.elapsedRealtime(), target.uid, authority.epoch),
     )
 
     suspend fun capturePermissionTarget(context: Context, packageName: String, uid: Int): Result<PermissionSelection> =
@@ -588,6 +590,9 @@ internal object NativeShizukuManager {
                     val target = selection.target
                     val authority = selection.authority
                     require(authorityCurrent(context, authority)) { "Shizuku changed. Reopen the permission prompt." }
+                    require(selection.ticket.claim(SystemClock.elapsedRealtime(),
+                        ShizukuConsentTicket.Binding(target.uid, 0, 0, authority.epoch)) ==
+                        ShizukuConsentTicket.Claim.FRESH) { "Confirmation expired or already used. Reopen the permission prompt." }
                     val uid = authority.service.getUid()
                     val version = authority.service.getVersion()
                     check(uid == Process.SHELL_UID && version >= 13 &&
@@ -607,8 +612,9 @@ internal object NativeShizukuManager {
                         declared = true, identityMatches = true, explicitConsent = true,
                         running = permissionRunning(context))) { "Permission target could not be verified." }
                     currentCoroutineContext().ensureActive()
-                    require(authorityCurrent(context, authority) && permissionRunning(context)) {
-                        "Shizuku changed before the permission operation."
+                    require(authorityCurrent(context, authority) && permissionRunning(context) &&
+                        selection.ticket.stillFresh(SystemClock.elapsedRealtime())) {
+                        "Shizuku or confirmation changed before the permission operation."
                     }
                     authority.service.updateFlagsForUid(target.uid, MASK_PERMISSION,
                         if (allow) FLAG_ALLOWED else FLAG_DENIED)
@@ -650,18 +656,27 @@ internal object NativeShizukuManager {
      */
     internal fun answerPermissionPrompt(context: Context, authority: PermissionAuthority,
                                         target: ShizukuPermissionTarget, requestPid: Int,
-                                        requestCode: Int, allow: Boolean, permanent: Boolean) {
+                                        requestCode: Int, ticket: ShizukuConsentTicket,
+                                        allow: Boolean, permanent: Boolean) {
         if (requestPid <= 0 || requestCode < 0 || !authorityCurrent(context, authority)) return
-        val safeAllow = allow && target.stillMatches(context) && permissionRunning(context) &&
+        val claim = ticket.claim(SystemClock.elapsedRealtime(),
+            ShizukuConsentTicket.Binding(target.uid, requestPid, requestCode, authority.epoch))
+        // A different or already answered request gets no second response.
+        // An expired prompt can only deny the exact existing protected request.
+        if (claim == ShizukuConsentTicket.Claim.DIFFERENT || claim == ShizukuConsentTicket.Claim.REPLAY) return
+        val safeAllow = allow && claim == ShizukuConsentTicket.Claim.FRESH &&
+            target.stillMatches(context) && permissionRunning(context) &&
             NativeShizukuLifecycle.permissionTargetObserved(target.uid, Process.myUid(),
                 authorityCurrent = true, singlePackage = true, packageMatches = true,
                 declared = true, identityMatches = true, explicitConsent = true, running = true)
         if (!authorityCurrent(context, authority)) return
+        val confirmedAllow = safeAllow && ticket.stillFresh(SystemClock.elapsedRealtime()) &&
+            permissionRunning(context)
         runCatching {
             authority.service.dispatchPermissionConfirmationResult(
                 target.uid, requestPid, requestCode, Bundle().apply {
-                    putBoolean(ShizukuApiConstants.REQUEST_PERMISSION_REPLY_ALLOWED, safeAllow)
-                    putBoolean(ShizukuApiConstants.REQUEST_PERMISSION_REPLY_IS_ONETIME, !safeAllow || !permanent)
+                    putBoolean(ShizukuApiConstants.REQUEST_PERMISSION_REPLY_ALLOWED, confirmedAllow)
+                    putBoolean(ShizukuApiConstants.REQUEST_PERMISSION_REPLY_IS_ONETIME, !confirmedAllow || !permanent)
                 })
         }
     }

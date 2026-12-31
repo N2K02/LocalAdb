@@ -30,6 +30,7 @@ def prompt(response):
     tap("Request Shizuku access")
     until("existing protected permission dialog shown", shows("Allow Shizuku API access?"), 30)
     until("permission dialog identifies current fixture", shows(FIXTURE), 15)
+    until("permission prompt discloses expiry and retry", shows("valid for five minutes"), 15)
     tap(response)
     callback = "Fixture permission callback allowed" if response == "Allow" else "Fixture permission callback denied"
     until("fixture receives fresh upstream result callback", shows(callback), 30)

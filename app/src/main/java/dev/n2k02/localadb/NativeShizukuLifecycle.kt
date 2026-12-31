@@ -20,6 +20,8 @@ internal object NativeShizukuLifecycle {
     internal const val PERMISSION_TARGET = 9
     internal const val RETRY_DELAY = 10
     internal const val RECOVERY_POLL = 11
+    internal const val CONSENT_FRESH = 12
+    internal const val CONSENT_MAX_AGE_MS = 300_000L
 
     private val used = AtomicBoolean(false)
     @Volatile private var enabled = try {
@@ -85,6 +87,8 @@ internal object NativeShizukuLifecycle {
             }
             op == RECOVERY_POLL && flags and 1.inv() == 0 && a in 0L..8L && b >= 0 ->
                 if (bit(flags, 0)) 60_000L else if (a < 2) 10_000L else b.coerceIn(10_000L, 60_000L)
+            op == CONSENT_FRESH && flags == 0 && a >= 0 && b >= a ->
+                (b - a <= CONSENT_MAX_AGE_MS).number()
             else -> INVALID
         }
     }
@@ -169,4 +173,6 @@ internal object NativeShizukuLifecycle {
     fun recoveryPollMs(failures: Int, remainingMs: Long, paused: Boolean): Long =
         evaluate(RECOVERY_POLL, mask(paused, 0), failures.coerceIn(0, 8).toLong(),
             remainingMs.coerceAtLeast(0))
+    fun consentFresh(createdMs: Long, nowMs: Long): Boolean =
+        evaluate(CONSENT_FRESH, 0, createdMs, nowMs) == 1L
 }
