@@ -30,6 +30,6 @@
 }
 
 
-// Original captured approval identity retained across configuration changes;
-// the model is not persisted and cannot restore a stale external request.
+# Original captured approval identity retained across configuration changes;
+# the model is not persisted and cannot restore a stale external request.
 -keep class dev.n2k02.localadb.ShizukuApprovalSessionModel { public <init>(); }

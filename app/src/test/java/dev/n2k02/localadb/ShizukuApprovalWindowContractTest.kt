@@ -44,6 +44,12 @@ class ShizukuApprovalWindowContractTest {
         assertEquals("false", attributes(host)["android:backgroundDimEnabled"])
     }
 
+    @Test fun releaseApprovalStateModelRetainsConstructorAndValidRuleComments() {
+        val rules = file("proguard-rules.pro").readText()
+        assertTrue(rules.contains("-keep class dev.n2k02.localadb.ShizukuApprovalSessionModel { public <init>(); }"))
+        assertFalse(rules.lineSequence().any { it.trimStart().startsWith("//") })
+    }
+
     @Test fun dialogDrawsNoBackdropAndRetainsConsentAndCancellation() {
         val source = file("src/main/java/dev/n2k02/localadb/ShizukuApprovalActivity.kt").readText()
         val dialog = source.substringAfter("        setContent {").substringBefore("override fun onDestroy()")
