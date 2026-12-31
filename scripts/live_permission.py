@@ -55,12 +55,22 @@ def change_manager_grant(allow):
     node = ui.wait_for("Shizuku access for " + FIXTURE, 25)
     if node is None or node.get("enabled") != "true":
         fail("verified fixture's consent switch is not editable")
-    if node.get("checked") == ("true" if allow else "false"):
-        fail("fixture state was already the requested result before the user action")
+    # Re-fetch the actual toggle semantics after real server readback arrives;
+    # never use a stale outer node from before the scan finished. Require the
+    # displayed state and actual accessibility state to agree.
+    expected_before = "Not authorized" if allow else "Authorized by Shizuku"
+    until("manager verifies pre-operation readback", shows(expected_before), 20)
+    node = ui.wait_for("Shizuku access for " + FIXTURE, 15)
+    if node is None:
+        fail("fixture switch disappeared after readback")
+    observed = {k: node.get(k) for k in ("class", "enabled", "checkable", "checked")}
+    print("Fixture accessible switch:", observed, flush=True)
+    if node.get("checkable") != "true" or node.get("checked") != ("false" if allow else "true"):
+        fail("fixture accessible toggle must match real server readback")
     ui.tap(node)
     until("manager displays explicit app identity confirmation",
           shows("Grant Shizuku API access?" if allow else "Revoke Shizuku API access?"), 25)
-    until("manager confirmation identifies real fixture", shows(FIXTURE), 15)
+    until("manager confirmation identifies real fixture", shows("Package: " + FIXTURE), 15)
     tap("Grant" if allow else "Revoke")
     until("manager confirms exact upstream permission readback",
           shows("Local Shizuku server confirmed the change."), 35)

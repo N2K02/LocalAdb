@@ -60,6 +60,15 @@ class ShizukuApprovalWindowContractTest {
         val driver = file("../scripts/live_permission.py").readText()
         assertTrue(driver.contains("tap(\"Request Shizuku access\")"))
         assertTrue(driver.contains("fixture receives fresh upstream result callback"))
+        assertTrue(driver.contains("manager verifies pre-operation readback"))
+        assertTrue(driver.contains("manager confirms exact upstream permission readback"))
+        assertTrue(driver.contains("fixture accessible toggle must match real server readback"))
+        val controls = file("src/main/java/dev/n2k02/localadb/CompactControls.kt").readText()
+        val toggle = controls.substringAfter("internal fun CompactPermissionSwitch(")
+        assertTrue(toggle.contains("value = checked"))
+        assertTrue(toggle.contains("role = Role.Switch"))
+        assertTrue(toggle.contains("toggleableState = if (checked) ToggleableState.On else ToggleableState.Off"))
+        assertTrue(toggle.contains("accessibilityLabel?.let { contentDescription = it }"))
     }
 
     @Test fun dialogDrawsNoBackdropAndRetainsConsentAndCancellation() {

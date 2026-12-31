@@ -35,8 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -332,9 +330,7 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         CompactPermissionSwitch(
-                                            modifier = Modifier.semantics {
-                                                contentDescription = "Shizuku access for " + app.packageName
-                                            },
+                                            accessibilityLabel = "Shizuku access for " + app.packageName,
                                             checked = grant == true,
                                             enabled = native.serviceReady && grant != null &&
                                                 shizukuChanging == null,

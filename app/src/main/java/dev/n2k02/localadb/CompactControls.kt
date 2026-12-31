@@ -31,6 +31,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -93,6 +98,7 @@ internal fun CompactPermissionSwitch(
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    accessibilityLabel: String? = null,
 ) {
     val track = when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant
@@ -110,7 +116,14 @@ internal fun CompactPermissionSwitch(
                 enabled = enabled,
                 role = Role.Switch,
                 onValueChange = onCheckedChange,
-            ),
+            )
+            // Label and checked state belong to the same toggleable hit target,
+            // not a separate outer semantics node with a default unchecked value.
+            .semantics(mergeDescendants = true) {
+                accessibilityLabel?.let { contentDescription = it }
+                toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+                stateDescription = if (checked) "On" else "Off"
+            },
         contentAlignment = Alignment.Center,
     ) {
         Box(
