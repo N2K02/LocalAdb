@@ -129,6 +129,10 @@ if switch().get("checked") != "true":
     fail("Start on boot is not on by default")
 ui.tap(ui.find("Quit"))
 until("Quit stops Shizuku", lambda: not server(), 40)
+from reliability_smoke import quiet
+quiet(PKG, "ui-tour", "quit-current-boot")
+if server():
+    fail("Shizuku restarted after Quit in the same boot")
 since = restart()
 back_after_restart("Shizuku runs after a restart", 240, since)
 open_start_page()

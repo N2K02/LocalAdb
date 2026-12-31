@@ -55,6 +55,27 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 }
+val verifyComposeMaterial3RuntimeAbi = tasks.register("verifyComposeMaterial3RuntimeAbi") {
+    group = "verification"
+    description = "Fail the build if Material 3's compile and runtime versions diverge"
+    doLast {
+        val expected = "1.6.0-alpha03"
+        listOf("debugCompileClasspath", "debugRuntimeClasspath", "releaseCompileClasspath", "releaseRuntimeClasspath").forEach { configurationName ->
+            val selectedVersions = configurations.getByName(configurationName)
+                .incoming.resolutionResult.allComponents
+                .mapNotNull { it.moduleVersion }
+                .filter { it.group == "androidx.compose.material3" && it.name == "material3" }
+                .map { it.version }
+                .distinct()
+            check(selectedVersions == listOf(expected)) {
+                "$configurationName resolved Material 3 $selectedVersions instead of $expected; " +
+                    "this can crash ModalBottomSheet with NoSuchMethodError."
+            }
+        }
+        println("Compose Material 3 compile/runtime ABI verified at $expected")
+    }
+}
+
 val verifySharedUpdaterVersion = tasks.register("verifySharedUpdaterVersion") {
     group = "verification"
     doLast {
@@ -71,6 +92,7 @@ val verifySharedUpdaterVersion = tasks.register("verifySharedUpdaterVersion") {
 }
 tasks.matching { it.name == "preBuild" || it.name == "check" }.configureEach {
     dependsOn(verifySharedUpdaterVersion)
+    dependsOn(verifyComposeMaterial3RuntimeAbi)
 }
 
 
