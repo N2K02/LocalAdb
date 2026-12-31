@@ -168,10 +168,11 @@ jobs:
           echo "Android SDK: ${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           yes | "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           set -o pipefail
-          VERSION_SUFFIX=""
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            VERSION_SUFFIX="-experimental.$GITHUB_RUN_NUMBER"
-          fi
+          # experimental_naming.py supplies the visible PR sequence, not the internal run tag.
+          VERSION_SUFFIX="${VERSION_SUFFIX:-}"
+          export VERSION_SUFFIX
+          bash .github/scripts/release-version-contract.sh expected || exit 1
+          sed -i "1c## $APP $VERSION$VERSION_SUFFIX" release-notes.md
           # Also minify the Release variant on every experimental PR: Debug builds
           # cannot reveal reflection constructors stripped by R8.
           gradle --no-daemon testDebugUnitTest assemble$BUILD_VARIANT assembleRelease -PappVersion="$VERSION" -PappVersionCode="$VERSION_CODE" -PappVersionSuffix="$VERSION_SUFFIX" 2>&1 | tee build.log || {
@@ -216,6 +217,10 @@ jobs:
             --out "$APK_NAME.apk" $APK_INPUT
           rm -rf "$K"
           "$BT/apksigner" verify --print-certs "$APK_NAME.apk" | grep -E "Signer.*(DN|SHA-256 digest)"
+          BADGING=$("$BT/aapt2" dump badging "$APK_NAME.apk") || exit 1
+          bash .github/scripts/release-version-contract.sh verify "$BADGING" || exit 1
+          SMOKE_BADGING=$("$BT/aapt2" dump badging app/build/outputs/apk/release/app-release-unsigned.apk) || exit 1
+          bash .github/scripts/release-version-contract.sh verify-smoke "$SMOKE_BADGING" || exit 1
 
       - name: Enable KVM for the release startup test
         run: |

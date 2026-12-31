@@ -40,7 +40,8 @@ class AdbBrokenStreamRecoveryTest {
         val build = listOf(File("app/build.gradle.kts"), File("../app/build.gradle.kts"))
             .first { it.isFile }.readText()
         assertTrue(build.contains("dev.n2k02:theme:0.1.21"))
-        assertTrue(build.contains("dev.n2k02:updater:0.1.52"))
+        assertTrue(build.contains("dev.n2k02:updater:0.1.54"))
+        assertTrue(build.contains("\"updater\" to \"0.1.54\""))
         assertTrue(build.contains("dev.n2k02:adb-core:0.1.12"))
     }
 }

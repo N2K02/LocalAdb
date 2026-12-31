@@ -2,6 +2,8 @@
 """Guard the public release contract without Android builds or credentials."""
 from pathlib import Path
 import re
+import subprocess
+import os
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,6 +66,43 @@ class PublicReleaseContract(unittest.TestCase):
         self.assertIn('script: bash scripts/verify_release_startup.sh', build)
         self.assertLess(build.index('scripts/verify_release_startup.sh'), build.index('Publish '))
         self.assertIn('ui_tour.py', (ROOT / 'scripts/verify_release_startup.sh').read_text())
+
+    def test_standardized_sequence_reaches_both_apk_variants_and_signed_gate(self):
+        build = (ROOT / '.github/workflows/build.yml').read_text()
+        self.assertIn('VERSION_SUFFIX="${VERSION_SUFFIX:-}"', build)
+        self.assertNotIn('VERSION_SUFFIX="-experimental.$GITHUB_RUN_NUMBER"', build)
+        self.assertIn('-PappVersionSuffix="$VERSION_SUFFIX"', build)
+        self.assertIn('BUILD_VARIANT=Debug', build)
+        self.assertIn('assembleRelease', build)
+        self.assertIn('release-version-contract.sh verify "$BADGING"', build)
+        self.assertIn('release-version-contract.sh verify-smoke "$SMOKE_BADGING"', build)
+        self.assertLess(build.index('release-version-contract.sh verify "$BADGING"'), build.index('Publish '))
+        self.assertIn('tag="experimental-pr-$PR_NUMBER-run-$GITHUB_RUN_NUMBER"', build)
+
+    def test_version_gate_rejects_wrong_sequence_code_package_and_variant(self):
+        script = ROOT / '.github/scripts/release-version-contract.sh'
+        env = dict(os.environ, APP='LocalAdb', VERSION='4.9', VERSION_CODE='100489',
+                   GITHUB_EVENT_NAME='pull_request', BUILD_VARIANT='Debug',
+                   VERSION_SUFFIX='-experimental.3', EXPERIMENTAL_TITLE='LocalAdb 4.9-experimental.3',
+                   APK_NAME='LocalAdb-4.9-experimental.3')
+        def verify(name, code='100489', package='dev.n2k02.localadb', mode='verify', custom=None):
+            return subprocess.run(['bash', str(script), mode,
+                f"package: name='{package}' versionCode='{code}' versionName='{name}'"],
+                env=env if custom is None else custom, capture_output=True, text=True).returncode
+        self.assertEqual(0, verify('4.9-experimental.3-debug'))
+        self.assertEqual(0, verify('4.9-experimental.3', mode='verify-smoke'))
+        self.assertNotEqual(0, verify('4.9-experimental.438-debug'))
+        self.assertNotEqual(0, verify('4.9-experimental.3-debug', code='100488'))
+        self.assertNotEqual(0, verify('4.9-experimental.3-debug', package='dev.n2k02.other'))
+        self.assertNotEqual(0, verify('4.9-experimental.3'))
+        self.assertNotEqual(0, verify('4.9-experimental.3-debug', mode='verify-smoke'))
+        self.assertNotEqual(0, verify('4.9-experimental.3-debug',
+            custom=dict(env, APK_NAME='LocalAdb-4.9-experimental.438')))
+        stable = dict(env, GITHUB_EVENT_NAME='push', BUILD_VARIANT='Release', VERSION_SUFFIX='',
+                      APK_NAME='LocalAdb-4.9')
+        self.assertEqual(0, verify('4.9', custom=stable))
+        self.assertEqual(0, verify('4.9', mode='verify-smoke', custom=stable))
+        self.assertNotEqual(0, verify('4.9-debug', custom=stable))
 
     def test_both_channels_keep_real_version_metadata(self):
         workflows = [p.read_text() for p in (ROOT / '.github/workflows').glob('*.yml')]
