@@ -129,6 +129,10 @@ if switch().get("checked") != "true":
     fail("Start on boot is not on by default")
 ui.tap(ui.find("Quit"))
 until("Quit stops Shizuku", lambda: not server(), 40)
+from reliability_smoke import quiet
+quiet(PKG, "ui-tour", "quit-current-boot")
+if server():
+    fail("Shizuku restarted after Quit in the same boot")
 since = restart()
 back_after_restart("Shizuku runs after a restart", 240, since)
 open_start_page()
@@ -160,7 +164,18 @@ if server():
     fail("a restart started the Shizuku the user had stopped")
 not_opened()
 open_start_page()
-until("a connected ADB is reported as ADB only", shows("Since the last restart: ADB was back by"), 20)
+# The real boot worker has a 150 s recovery budget; the old 20 s UI window
+# could fail while that worker was still waiting for Wi-Fi/ADB. Keep the
+# negative assertion active during the entire bounded wait.
+from reliability_smoke import adb_only_report
+try:
+    until("a connected ADB is reported as ADB only",
+          lambda: adb_only_report(labels(), server()), 240)
+except (SystemExit, RuntimeError):
+    print("  boot recovery log:", ui.adb("logcat", "-d", "-s", "LocalAdbRecovery", check=False)[-8000:])
+    raise
+if server():
+    fail("Shizuku started while the user had deliberately stopped it")
 if any("Shizuku was back" in text for text in labels()):
     fail("Shizuku is reported as back although it is stopped")
 on_home("Restart")

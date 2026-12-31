@@ -2,12 +2,12 @@
 # Starts the R8-minified release twice from cold, then walks through its pages.
 set -euo pipefail
 PKG=dev.n2k02.localadb
+python3 scripts/reliability_smoke.py self-test
 adb install -r smoke-release.apk
 for attempt in 1 2; do
   adb shell am force-stop "$PKG" || true
   adb logcat -c
-  adb shell am start -W -n "$PKG/.MainActivity"
-  sleep 5
+  python3 scripts/reliability_smoke.py start "$PKG" ui-tour "cold-$attempt"
   if ! adb shell pidof "$PKG" >/dev/null || adb logcat -d -b crash | grep -q "Process: $PKG"; then
     echo "::error::The minified release died on cold start $attempt"
     adb logcat -d -b crash | tail -80
@@ -15,5 +15,8 @@ for attempt in 1 2; do
   fi
 done
 python3 scripts/ui_tour.py "$PKG" scripts/ui_tour.txt
+python3 scripts/reliability_smoke.py tap "$PKG" Settings
+python3 scripts/reliability_smoke.py appearance "$PKG" ui-tour settings-dark-large "Settings"
+python3 scripts/reliability_smoke.py tap "$PKG" Home
 PYTHONPATH=scripts python3 scripts/live_adb.py
 PYTHONPATH=scripts python3 scripts/live_reboot.py
