@@ -70,6 +70,7 @@ internal object AndroidAutoPackageInstaller {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var task: Job? = null
     private var archive: PackageInfo? = null
+    private var selectedFilename = ""
     private var pausedDuringInstall = false
     private var verification: Job? = null
     private var expiry: Job? = null
@@ -125,6 +126,7 @@ internal object AndroidAutoPackageInstaller {
         task = scope.launch {
             try {
                 val app = context.applicationContext
+                selectedFilename = withContext(Dispatchers.IO) { InstallHistory.filename(app, uri) }
                 val file = AndroidAutoApkProvider.file(app)
                 val length = withContext(Dispatchers.IO) {
                     check(file.parentFile?.mkdirs() == true || file.parentFile?.isDirectory == true)
@@ -300,6 +302,10 @@ internal object AndroidAutoPackageInstaller {
         task = scope.launch {
             val app = activity.applicationContext
             val file = AndroidAutoApkProvider.file(app)
+            val historyId = UUID.randomUUID().toString()
+            var finalStatus = "Interrupted / not verified"
+            var finalDetail = "Installation interrupted; check the installed version."
+            val steps = mutableListOf<String>()
             try {
                 state.value = state.value.copy(
                     busy = true, pending = false, success = false,
@@ -309,17 +315,19 @@ internal object AndroidAutoPackageInstaller {
                     requestedInstaller = null, attributionStatus = "",
                     message = "Installing selected APK with Shizuku shell…",
                     details = "")
+                val old = withContext(Dispatchers.IO) { packageInfo(app, selected.packageName) }
+                InstallHistory.begin(app, historyId, selected.packageName, selected.packageName, "Home · Shizuku", selectedFilename,
+                    old?.versionName.orEmpty(), versionCode(old), selected.versionName.orEmpty(), versionCode(selected))
                 val requestedInstaller = withContext(Dispatchers.IO) {
                     validateInstallCompatibility(app, file)
                     DirectInstallAttribution.requestedInstaller(app)
                 }
-                val old = withContext(Dispatchers.IO) { packageInfo(app, selected.packageName) }
                 val oldUpdate = old?.lastUpdateTime ?: 0L
                 val prior = withContext(Dispatchers.IO) { previousSource(app, selected.packageName) }
                 state.value = state.value.copy(priorSource = prior, packageSource = null)
                 appLog.append("Home APK installer: direct session started for " + selected.packageName +
                     "; Play installer-of-record requested=" + (requestedInstaller != null))
-                val result = withContext(Dispatchers.IO) { installDirect(app, file) }
+                val result = withContext(Dispatchers.IO) { installDirect(app, file) { stage -> synchronized(steps) { if (steps.size < 80) steps.add(stage) } } }
                 check(result == "Success") { "Package manager: $result" }
                 val (current, source) = withContext(Dispatchers.IO) {
                     packageInfo(app, selected.packageName) to DirectInstallAttribution.readBack(app, selected.packageName)
@@ -340,11 +348,15 @@ internal object AndroidAutoPackageInstaller {
                         else "Package manager reported success; installed version could not be verified. $verdict",
                     details = DirectInstallAttribution.sourceDetails(requestedInstaller, source)
                 )
+                finalStatus = if (changed) "Installed" else "Not verified"
+                finalDetail = state.value.message + "\n" + state.value.details
                 appLog.append("Home APK installer: direct commit succeeded; read-back=" + changed +
                     "; installing=" + source.installing + "; initiating=" + source.initiating)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                finalStatus = "Failed"
+                finalDetail = failure.message ?: failure.javaClass.simpleName
                 appLog.append("Home APK installer: direct failed (" +
                     failure.javaClass.simpleName + "): " +
                     (failure.message ?: "unknown").take(220))
@@ -354,6 +366,10 @@ internal object AndroidAutoPackageInstaller {
                     message = "Direct installation failed: " +
                         (failure.message ?: failure.javaClass.simpleName).take(250),
                     details = "Native install remains available.")
+            } finally {
+                InstallHistory.finish(app, historyId, finalStatus, finalDetail, synchronized(steps) { steps.toList() })
+                if (state.value.resultStatus == ResultStatus.INSTALLING) state.value = state.value.copy(busy = false, pending = false,
+                    resultStatus = ResultStatus.NOT_VERIFIED, message = finalDetail)
             }
         }
     }
@@ -422,6 +438,8 @@ internal object AndroidAutoPackageInstaller {
                 }
                 val handlers = findSystemInstallers(activity, intent)
                 check(handlers.isNotEmpty()) { "No verified Android package installer found" }
+                InstallHistory.begin(app, sessionId, staged.packageName, staged.packageName, "Home · ${path.name}", selectedFilename,
+                    previous?.versionName.orEmpty(), versionCode(previous), staged.versionName.orEmpty(), versionCode(staged))
                 val session = InstallAttempt(path, staged.packageName, requireNotNull(versionCode(staged)),
                     previous?.lastUpdateTime ?: 0, sessionId, handlers.map { it.packageName }.toSet(),
                     signers(staged), SystemClock.elapsedRealtime() + AndroidAutoApkProvider.SESSION_LIFETIME_MS)
@@ -453,12 +471,14 @@ internal object AndroidAutoPackageInstaller {
                     }
                 }
             } catch (cancelled: CancellationException) {
+                InstallHistory.finish(activity, sessionId, "Interrupted / not verified", "Installer dispatch interrupted; check installed version.")
                 if (attempt?.id != sessionId) snapshot.delete()
                 throw cancelled
             } catch (failure: Exception) {
+                val reason = failure.message ?: failure.javaClass.simpleName
+                InstallHistory.finish(activity, sessionId, "Failed", reason)
                 clearAttempt(activity)
                 snapshot.delete()
-                val reason = failure.message ?: failure.javaClass.simpleName
                 appLog.append("AA install ${path.name} launch failed: ${reason.take(250)}")
                 state.value = state.value.copy(busy = false, pending = false,
                     resultStatus = ResultStatus.FAILED,
@@ -668,7 +688,9 @@ internal object AndroidAutoPackageInstaller {
     }
 
     fun cancelPendingInstall(context: Context) {
-        if (attempt == null || state.value.busy) return
+        val session = attempt ?: return
+        if (state.value.busy) return
+        InstallHistory.finish(context, session.id, "Cancelled / not verified", "LocalADB stopped waiting for the installer; check installed version.")
         clearAttempt(context)
         state.value = state.value.copy(pending = false, resultStatus = ResultStatus.CANCELLED,
             message = "LocalADB stopped waiting and released the staged APK.")
@@ -718,6 +740,7 @@ internal object AndroidAutoPackageInstaller {
                         else -> ResultStatus.NOT_VERIFIED to if (deadlineReached) "Installer session expired. You can retry."
                             else "No new installation of the selected APK could be verified."
                     }
+                    InstallHistory.finish(app, session.id, if (status == ResultStatus.CANCELLED) "Cancelled" else if (status == ResultStatus.FAILED) "Failed" else "Not verified", message)
                     releaseAttempt(app, session)
                     state.value = state.value.copy(busy = false, pending = false,
                         resultStatus = status, message = message)
@@ -743,6 +766,7 @@ internal object AndroidAutoPackageInstaller {
             matches -> "Recorded source matches known Android Auto metadata checks; visibility not verified"
             else -> "Recorded source does not match known Android Auto metadata checks"
         }
+        InstallHistory.finish(context, session.id, "Installed", listOf(message, detail, attribution).joinToString("\n"))
         releaseAttempt(context, session)
         state.value = state.value.copy(
             busy = false, pending = false, success = true, resultStatus = ResultStatus.INSTALLED,
@@ -756,7 +780,10 @@ internal object AndroidAutoPackageInstaller {
     private fun clearAttempt(context: Context) {
         verification?.cancel()
         verification = null
-        attempt?.let { releaseAttempt(context, it) }
+        attempt?.let {
+            InstallHistory.finish(context, it.id, "Interrupted / not verified", "LocalADB stopped monitoring this installation; check installed version.")
+            releaseAttempt(context, it)
+        }
     }
 
     private fun releaseAttempt(context: Context, session: InstallAttempt) {
@@ -797,6 +824,7 @@ internal object AndroidAutoPackageInstaller {
         awaitingInstallApproval = null
         clearAttempt(context)
         archive = null
+        selectedFilename = ""
         state.value = State()
         runCatching { AndroidAutoApkProvider.file(context).delete() }
     }

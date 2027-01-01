@@ -151,7 +151,12 @@ class ApkInstallForegroundService : Service() {
             ownedSession = null
             busy.set(false)
             runCatching { ApkInstallProvider.cleanup(applicationContext, session) }
-            publishResult(session, false, "Installation could not start: ${failure.javaClass.simpleName}")
+            InstallHistory.begin(applicationContext, session, pkg, label, "Shizuku", intent.getStringExtra("apk_filename").orEmpty(),
+                intent.getStringExtra("prior_name").orEmpty(), intent.getLongExtra(EXTRA_OLD_VERSION, -1L).takeIf { it >= 0 },
+                intent.getStringExtra("target_name").orEmpty(), intent.getLongExtra(EXTRA_TARGET_VERSION, -1L).takeIf { it >= 0 })
+            val message = "Installation could not start: ${failure.javaClass.simpleName}"
+            InstallHistory.finish(applicationContext, session, "Failed", message)
+            publishResult(session, false, message)
             stopSelf()
             return START_NOT_STICKY
         }

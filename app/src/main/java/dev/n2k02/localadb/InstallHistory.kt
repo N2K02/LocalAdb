@@ -16,7 +16,7 @@ internal object InstallHistoryPolicy {
 }
 
 internal object InstallHistory {
-    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("apk_install_history", Context.MODE_PRIVATE)
+    private fun file(c: Context) = android.util.AtomicFile(java.io.File(c.applicationContext.noBackupFilesDir, "apk_install_history.json"))
     val revision = MutableStateFlow(0L)
     fun filename(c: Context, uri: Uri): String = runCatching {
         c.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
@@ -24,14 +24,18 @@ internal object InstallHistory {
         }.orEmpty()
     }.getOrDefault("")
     private fun load(c: Context): List<JSONObject> {
-        val a = runCatching { JSONArray(prefs(c).getString("records", "[]")) }.getOrDefault(JSONArray())
+        val a = try { JSONArray(file(c).readFully().toString(Charsets.UTF_8)) } catch (_: java.io.FileNotFoundException) { JSONArray() }
         return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
     }
     private fun prune(rows: List<JSONObject>): List<JSONObject> = rows.filter {
         InstallHistoryPolicy.retained(it.optLong("started"), System.currentTimeMillis())
     }.sortedByDescending { it.optLong("started") }.take(InstallHistoryPolicy.MAX_RECORDS)
     private fun write(c: Context, rows: List<JSONObject>) {
-        if (prefs(c).edit().putString("records", JSONArray(rows).toString()).commit()) revision.value++
+        val atomic = file(c)
+        val output = atomic.startWrite()
+        try { output.write(JSONArray(rows).toString().toByteArray(Charsets.UTF_8)); atomic.finishWrite(output) }
+        catch (failure: Exception) { atomic.failWrite(output); throw failure }
+        revision.value++
     }
     @Synchronized fun read(c: Context): List<JSONObject> {
         val old = load(c)

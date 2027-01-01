@@ -217,4 +217,4 @@ client compatibility on physical devices.
 
 ### Installation history
 
-Settings → Installation history stores recent LocalADB APK attempts privately on the device, with versions, method, timestamps, result and expandable details. Entries expire after 72 hours; expired records are pruned on access and by periodic WorkManager cleanup (Android may defer background work). No APK files, network URLs or release notes are retained. A pending attempt is not proof of successful installation.
+Settings → Installation history stores recent LocalADB APK attempts privately on the device, with versions, method, timestamps, result and expandable details. Entries expire after 72 hours; expired records are pruned on access and by periodic WorkManager cleanup (Android may defer background work). History includes the Home APK installer and APK-opening dialog, using Shizuku or Android installation. A maximum of 200 records is kept, outside Android backups. No APK files or release notes are retained. A pending attempt is not proof of successful installation.

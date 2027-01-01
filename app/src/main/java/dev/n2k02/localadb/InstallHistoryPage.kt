@@ -24,7 +24,7 @@ internal fun InstallHistoryPage(modifier: Modifier = Modifier) {
     val c = LocalContext.current.applicationContext
     val revision by InstallHistory.revision.collectAsState()
     val records by produceState(emptyList<JSONObject>(), revision) {
-        while (true) { value = withContext(Dispatchers.IO) { InstallHistory.read(c) }; delay(60_000) }
+        while (true) { value = withContext(Dispatchers.IO) { runCatching { InstallHistory.read(c) }.getOrDefault(emptyList()) }; delay(60_000) }
     }
     var query by rememberSaveable { mutableStateOf("") }
     val filtered = records.filter { it.optString("name").contains(query, true) || it.optString("package").contains(query, true) }
@@ -48,7 +48,7 @@ internal fun InstallHistoryPage(modifier: Modifier = Modifier) {
                     fun version(name: String, code: String): String = listOfNotNull(entry.optString(name).takeIf { it.isNotBlank() },
                         if (entry.isNull(code)) null else "(${entry.optLong(code)})").joinToString(" ").ifBlank { "Unknown / not installed" }
                     Text("Previous: " + version("previous", "previous_code"))
-                    Text("Target: " + version("target", "target_code"))
+                    Text((if (entry.optString("status") == "Installed") "Installed: " else "Target: ") + version("target", "target_code"))
                     Text(DateFormat.getDateTimeInstance().format(Date(entry.optLong("finished", entry.optLong("started")))), style = MaterialTheme.typography.bodySmall)
                     Text(entry.optString("method"), style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
