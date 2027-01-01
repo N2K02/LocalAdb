@@ -602,9 +602,19 @@ internal object NativeShizukuManager {
         PermissionAuthority(binder, service, epoch).takeIf { authorityCurrent(context, it) }
     }.getOrNull()
 
-    // Called on IO once per dashboard connection. Never persist or reuse for grants.
+    private data class Snapshot(val source: PermissionAuthority, val text: String)
+    private val reports = FreshSummaryCache<Snapshot>(30_000L)
+
+    internal fun invalidateReport() = reports.invalidate()
+
+    // IO only. This short-lived display cache never participates in access decisions.
     internal fun shellReport(context: Context): String? {
         val source = permissionAuthority(context) ?: return null
+        val generation = reports.generation()
+        reports.read(SystemClock.elapsedRealtime())?.let {
+            if (it.source.binder === source.binder && it.source.epoch == source.epoch &&
+                authorityCurrent(context, source)) return it.text
+        }
         val permissions = listOf(
             "DUMP", "READ_LOGS", "CAPTURE_AUDIO_OUTPUT", "MODIFY_AUDIO_ROUTING",
             "WRITE_SECURE_SETTINGS", "PACKAGE_USAGE_STATS", "BATTERY_STATS",
@@ -630,7 +640,9 @@ internal object NativeShizukuManager {
                 else -> "Unknown"
             }
             "$name · $label"
-        }.joinToString("\n")
+        }.joinToString("\n").also {
+            reports.publish(generation, SystemClock.elapsedRealtime(), Snapshot(source, it))
+        }
     }
 
     internal fun authorityCurrent(context: Context, authority: PermissionAuthority): Boolean = runCatching {
@@ -798,6 +810,7 @@ internal object NativeShizukuManager {
     }
 
     suspend fun shutdown(context: Context) {
+        invalidateReport()
         LocalHelperDiagnostics.cancel()
         val previous = synchronized(this) {
             shuttingDown = true

@@ -5,6 +5,21 @@ import org.junit.Test
 import java.io.File
 
 class ShizukuCollapsedCardTest {
+    @Test fun permissionSnapshotFollowsBinderAndNeverWritesPermissions() {
+        val dir = File("src/main/java/dev/n2k02/localadb")
+        val screen = File(dir, "LocalAdbScreen.kt").readText()
+        for (event in listOf("Dead", "Received")) {
+            assertTrue(screen.contains("Shizuku.addBinder${event}Listener("))
+            assertTrue(screen.contains("Shizuku.removeBinder${event}Listener("))
+        }
+        val audit = File(dir, "NativeShizukuManager.kt").readText()
+            .substringAfter("internal fun shellReport(").substringBefore("internal fun authorityCurrent(")
+        assertTrue(audit.contains("it.source.binder === source.binder"))
+        assertTrue(audit.contains("it.source.epoch == source.epoch"))
+        assertTrue(audit.contains("source.service.checkPermission("))
+        assertTrue(!audit.contains("updateFlagsForUid"))
+    }
+
     @Test fun fourMetricsRemainVisibleAndActionsCanCollapse() {
         val source = File("src/main/java/dev/n2k02/localadb/LocalAdbScreen.kt").readText()
         assertTrue(source.contains("var shizukuExpanded by rememberSaveable { mutableStateOf(true) }"))

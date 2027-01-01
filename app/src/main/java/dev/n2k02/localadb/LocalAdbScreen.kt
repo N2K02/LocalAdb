@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
+import rikka.shizuku.Shizuku
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -244,7 +245,27 @@ private fun HomePage(modifier: Modifier) {
 
     // Count real eligible installed apps, not invented screenshot values.
     // Let the first frame render before optional package discovery.
-    val shellReport by produceState<String?>(null, shizuku.serviceReady) {
+    var binderRevision by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) {
+        fun changed() {
+            NativeShizukuManager.invalidateReport()
+            binderRevision++
+        }
+        val dead = Shizuku.OnBinderDeadListener { changed() }
+        val received = Shizuku.OnBinderReceivedListener { changed() }
+        Shizuku.addBinderDeadListener(dead)
+        Shizuku.addBinderReceivedListener(received)
+        onDispose {
+            Shizuku.removeBinderDeadListener(dead)
+            Shizuku.removeBinderReceivedListener(received)
+        }
+    }
+    LaunchedEffect(binderRevision) {
+        if (binderRevision != 0) withContext(Dispatchers.IO) {
+            NativeShizukuManager.refresh(context.applicationContext)
+        }
+    }
+    val shellReport by produceState<String?>(null, shizuku.serviceReady, binderRevision) {
         value = null
         if (shizuku.serviceReady) {
             value = withContext(Dispatchers.IO) {
