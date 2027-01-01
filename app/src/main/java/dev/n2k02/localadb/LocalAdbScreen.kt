@@ -241,6 +241,11 @@ private fun HomePage(modifier: Modifier) {
     val shizuku by NativeShizukuManager.state.collectAsStateWithLifecycle()
     val helperTest by LocalHelperDiagnostics.state.collectAsStateWithLifecycle()
     val permissions by AdbPermissionBootstrap.state.collectAsStateWithLifecycle()
+    var downloadAccess by remember { mutableStateOf(ApkDownloadAccess.granted()) }
+    val storageLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { downloadAccess = ApkDownloadAccess.granted() }
+    var storageSettingsError by remember { mutableStateOf(false) }
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     var shizukuExpanded by rememberSaveable { mutableStateOf(true) }
     var shizukuDetailsExpanded by rememberSaveable { mutableStateOf(false) }
@@ -634,6 +639,24 @@ private fun HomePage(modifier: Modifier) {
                                 style = MaterialTheme.typography.labelSmall)
                         }
                     }
+                }
+            }
+        }
+        if (ApkDownloadAccess.supported()) {
+            ModernPanel(Modifier.fillMaxWidth(), DashboardTone.INFO, compact = true) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ModernSectionHeader(title = "Downloaded APK access",
+                        subtitle = if (downloadAccess) "All files access enabled" else "Optional · read downloaded APKs without choosing again",
+                        icon = Icons.Rounded.Folder, tone = DashboardTone.INFO,
+                        status = if (downloadAccess) "Granted" else "Not granted",
+                        statusTone = if (downloadAccess) DashboardTone.GOOD else DashboardTone.WARN, compact = true)
+                    FilledTonalButton(onClick = {
+                        storageSettingsError = runCatching { storageLauncher.launch(ApkDownloadAccess.settingsIntent(context)) }.isFailure
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (downloadAccess) "Manage file access" else "Allow all files access")
+                    }
+                    if (storageSettingsError) Text("Open Android Settings → Special app access → All files access.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             }
         }

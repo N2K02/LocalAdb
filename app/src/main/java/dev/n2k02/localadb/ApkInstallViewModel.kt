@@ -39,6 +39,7 @@ internal data class ApkInstallUiState(
     val installedVersionCode: Long? = null,
     val targetVersionCode: Long? = null,
     val installedVersionUnknown: Boolean = false,
+    val downloadAccessRequired: Boolean = false,
 ) {
     enum class Phase { STAGING, READY, PERMISSION, INSTALLING, RESULT, ERROR }
     enum class Outcome { NONE, SUCCESS, FAILED, CANCELLED, UNVERIFIED }
@@ -55,15 +56,30 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
     private var pendingCleanup = false
     private var apkFilename = ""
     private var nativeAttempt = false
+    private var originalDownload: Uri? = null
 
-    fun start(input: Uri?) {
+    fun start(input: Uri?, deferDownload: Boolean = false) {
         if (started) return
         started = true
+        originalDownload = input?.takeIf(ApkDownloadAccess::isDownload)
+        if (deferDownload && originalDownload != null) {
+            state.value = ApkInstallUiState(loading = false, phase = ApkInstallUiState.Phase.ERROR,
+                message = "Allow shared storage access to retry the original download.", downloadAccessRequired = true)
+            return
+        }
         stage(input)
+    }
+
+    fun retryDownload() {
+        val uri = originalDownload ?: return
+        if (!ApkInstallPolicy.canReselect(state.value.phase == ApkInstallUiState.Phase.ERROR, pendingCleanup) ||
+            !state.value.downloadAccessRequired || !ApkDownloadAccess.granted()) return
+        stage(uri)
     }
 
     fun selectAgain(input: Uri) {
         if (!ApkInstallPolicy.canReselect(state.value.phase == ApkInstallUiState.Phase.ERROR, pendingCleanup)) return
+        originalDownload = input.takeIf(ApkDownloadAccess::isDownload)
         stage(input)
     }
 
@@ -148,7 +164,10 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
                 withContext(Dispatchers.IO) { runCatching { ApkInstallProvider.cleanup(app, session) } }
                 appLog.append("APK installer: validation failure (${failure.javaClass.simpleName})")
                 state.value = ApkInstallUiState(loading = false,
-                    message = ApkInstallPolicy.stagingError(failure is SecurityException, failure is java.io.FileNotFoundException, failure.message),
+                    message = if (failure is SecurityException && ApkDownloadAccess.isDownload(input) && ApkDownloadAccess.supported() && !ApkDownloadAccess.granted())
+                        "Allow all files access once to open downloaded APKs automatically. LocalADB will retry this same APK."
+                    else ApkInstallPolicy.stagingError(failure is SecurityException, failure is java.io.FileNotFoundException, failure.message),
+                    downloadAccessRequired = (failure is SecurityException || failure is java.io.FileNotFoundException) && ApkDownloadAccess.isDownload(input) && ApkDownloadAccess.supported() && !ApkDownloadAccess.granted(),
                     phase = ApkInstallUiState.Phase.ERROR,
                     outcome = ApkInstallUiState.Outcome.FAILED)
             }
