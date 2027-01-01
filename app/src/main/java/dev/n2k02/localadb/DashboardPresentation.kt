@@ -11,7 +11,16 @@ internal object DashboardPresentation {
         "android.permission.NEARBY_WIFI_DEVICES" to "Nearby Wi-Fi",
         "android.permission.ACCESS_LOCAL_NETWORK" to "Local network",
         "android.permission.WRITE_SECURE_SETTINGS" to "Secure settings",
+        "android.permission.MANAGE_EXTERNAL_STORAGE" to "All files access",
     )
+
+    /** Special app access is verified separately, never requested via pm grant. */
+    fun withDownloadAccess(state: AdbPermissionBootstrap.State, supported: Boolean, granted: Boolean): AdbPermissionBootstrap.State {
+        val key = "android.permission.MANAGE_EXTERNAL_STORAGE"
+        if (!supported) return state.copy(granted = state.granted - key, unavailable = state.unavailable - key)
+        return state.copy(granted = if (granted) state.granted + key else state.granted - key,
+            unavailable = if (granted) state.unavailable - key else state.unavailable + key)
+    }
 
     fun permissionName(permission: String): String {
         labels[permission]?.let { return it }

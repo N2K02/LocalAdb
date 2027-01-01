@@ -240,8 +240,17 @@ private fun HomePage(modifier: Modifier) {
     val connection by AdbEngine.status.collectAsStateWithLifecycle()
     val shizuku by NativeShizukuManager.state.collectAsStateWithLifecycle()
     val helperTest by LocalHelperDiagnostics.state.collectAsStateWithLifecycle()
-    val permissions by AdbPermissionBootstrap.state.collectAsStateWithLifecycle()
+    val bootstrapPermissions by AdbPermissionBootstrap.state.collectAsStateWithLifecycle()
     var downloadAccess by remember { mutableStateOf(ApkDownloadAccess.granted()) }
+    val permissions = DashboardPresentation.withDownloadAccess(bootstrapPermissions, ApkDownloadAccess.supported(), downloadAccess)
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) downloadAccess = ApkDownloadAccess.granted()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val storageLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { downloadAccess = ApkDownloadAccess.granted() }
@@ -640,16 +649,21 @@ private fun HomePage(modifier: Modifier) {
                         }
                     }
                 }
-            }
-        }
-        if (ApkDownloadAccess.supported()) {
-            ModernPanel(Modifier.fillMaxWidth(), DashboardTone.INFO, compact = true) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ModernSectionHeader(title = "Downloaded APK access",
-                        subtitle = if (downloadAccess) "All files access enabled" else "Optional · read downloaded APKs without choosing again",
-                        icon = Icons.Rounded.Folder, tone = DashboardTone.INFO,
-                        status = if (downloadAccess) "Granted" else "Not granted",
-                        statusTone = if (downloadAccess) DashboardTone.GOOD else DashboardTone.WARN, compact = true)
+                if (ApkDownloadAccess.supported()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Folder, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f)) {
+                            Text("All files access", style = MaterialTheme.typography.titleSmall)
+                            Text(if (downloadAccess) "Granted · downloaded APKs" else "Optional · automatic APK import",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        ModernStatusChip(if (downloadAccess) "Granted" else "Not granted",
+                            if (downloadAccess) DashboardTone.GOOD else DashboardTone.WARN, compact = true)
+                    }
                     FilledTonalButton(onClick = {
                         storageSettingsError = runCatching { storageLauncher.launch(ApkDownloadAccess.settingsIntent(context)) }.isFailure
                     }, modifier = Modifier.fillMaxWidth()) {

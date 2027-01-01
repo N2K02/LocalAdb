@@ -17,6 +17,27 @@ class DashboardPresentationTest {
             DashboardPresentation.permissionName("android.permission.READ_LOGS"))
     }
 
+    @Test fun optionalFileAccessUsesLiveReadbackInExistingPermissionCard() {
+        val key = "android.permission.MANAGE_EXTERNAL_STORAGE"
+        val base = AdbPermissionBootstrap.State(finished = true,
+            granted = setOf("android.permission.NEARBY_WIFI_DEVICES"))
+        val denied = DashboardPresentation.withDownloadAccess(base, true, false)
+        assertEquals(setOf(key), denied.unavailable)
+        assertEquals(1, denied.granted.size)
+        val granted = DashboardPresentation.withDownloadAccess(denied, true, true)
+        assertEquals(2, granted.granted.size)
+        assertTrue(granted.unavailable.isEmpty())
+        assertEquals(base, DashboardPresentation.withDownloadAccess(granted, false, true))
+        assertEquals("All files access", DashboardPresentation.permissionName(key))
+        val screen = java.io.File("src/main/java/dev/n2k02/localadb/LocalAdbScreen.kt").readText()
+        val card = screen.substringAfter("title = \"Android permissions\"").substringBefore("AndroidAutoInstallerCard()")
+        assertTrue(card.contains("Allow all files access"))
+        assertTrue(!card.contains("ModernPanel("))
+        assertTrue(screen.contains("Lifecycle.Event.ON_RESUME"))
+        val bootstrap = java.io.File("src/main/java/dev/n2k02/localadb/AdbPermissionBootstrap.kt").readText()
+        assertTrue(!bootstrap.contains(key))
+    }
+
     @Test fun permissionSummaryReflectsAndroidVerifiedReadback() {
         val granted = setOf("android.permission.ACCESS_LOCAL_NETWORK",
             "android.permission.NEARBY_WIFI_DEVICES")
