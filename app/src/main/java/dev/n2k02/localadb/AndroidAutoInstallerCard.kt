@@ -15,8 +15,6 @@ import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.HourglassTop
-import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.*
@@ -50,6 +48,11 @@ internal fun AndroidAutoInstallerCard() {
         selected = state.packageName != null, busy = state.busy, pending = state.pending,
         activityAvailable = activity != null, shizukuReady = server.serviceReady && !server.starting && !server.stopping,
     )
+    val primaryAction = DashboardPresentation.installerPrimaryAction(
+        selected = state.packageName != null, busy = state.busy, pending = state.pending,
+        installed = state.success,
+    )
+    val sdkSupported = state.carReport?.sdkSupported != false
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             showDetails = false
@@ -63,11 +66,11 @@ internal fun AndroidAutoInstallerCard() {
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ModernSectionHeader(
                 title = "APK installer",
-                subtitle = "Choose an APK · inspect · install",
+                subtitle = "Automatic installation",
                 icon = Icons.Rounded.Android,
                 tone = DashboardTone.INFO,
                 status = when {
-                    state.pending || state.busy -> "Working"
+                    state.pending || state.busy -> null
                     server.starting -> "Shizuku starting"
                     server.stopping -> "Shizuku stopping"
                     server.serviceReady -> "Shizuku ready"
@@ -87,7 +90,7 @@ internal fun AndroidAutoInstallerCard() {
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-            if (hostChecked) {
+            if (hostChecked && (state.packageName != null || showDetails)) {
                 Text("Android Auto: " + (hostVersion ?: "Not available"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -101,101 +104,120 @@ internal fun AndroidAutoInstallerCard() {
                 }
             }
             InstallerResultSummary(state)
+            if (state.busy) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
             if (state.pending && !state.busy) {
-                TextButton(onClick = { AndroidAutoPackageInstaller.cancelPendingInstall(context) }) {
+                TextButton(onClick = { AndroidAutoPackageInstaller.cancelPendingInstall(context) },
+                    modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)) {
                     Text("Stop waiting")
                 }
             }
 
-            Button(
-                modifier = Modifier.fillMaxWidth(),
-                enabled = actions.chooseEnabled,
-                onClick = {
-                    picker.launch(arrayOf("application/vnd.android.package-archive",
-                        "application/octet-stream"))
-                }
-            ) {
-                Icon(Icons.Rounded.FileOpen, contentDescription = null,
-                    modifier = Modifier.size(19.dp))
-                Spacer(Modifier.width(5.dp))
-                Text(if (actions.showMethods) "Choose another APK" else "Choose APK", maxLines = 1)
-            }
-            if (actions.showMethods) {
-                Button(
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = actions.systemEnabled && state.carReport?.sdkSupported != false,
-                    onClick = { activity?.installRecommendedApk() },
-                ) {
-                    Icon(Icons.Rounded.InstallMobile, contentDescription = null,
-                        modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Install")
-                }
-                Text(if (server.serviceReady && !server.starting && !server.stopping)
-                    "Automatically uses Shizuku-assisted installation. Confirm the Android prompt."
-                    else "Automatically uses Android's installer when Shizuku is unavailable.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { showMethods = !showMethods },
-                    modifier = Modifier.fillMaxWidth()) {
-                    Text(if (showMethods) "Hide installation options" else "More installation options")
-                }
-                if (showMethods) {
-                FilledTonalButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = actions.shizukuEnabled,
-                    onClick = { activity?.installAssistedApk() }
-                ) {
-                    Icon(Icons.Rounded.InstallMobile, contentDescription = null,
-                        modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Shizuku assisted")
-                }
-                Text("Assisted installation uses Android's confirmation screen. Launcher compatibility is not guaranteed.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        modifier = Modifier.weight(0.85f),
-                        enabled = !state.busy && !state.pending,
+            when (primaryAction) {
+                DashboardPresentation.InstallerPrimaryAction.CHOOSE -> {
+                    Button(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        enabled = actions.chooseEnabled,
                         onClick = {
-                            AndroidAutoPackageInstaller.cancelSelection(context)
-                            showDetails = false
+                            picker.launch(arrayOf("application/vnd.android.package-archive",
+                                "application/octet-stream"))
                         }
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = null,
-                            modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Cancel", maxLines = 1)
-                    }
-                    FilledTonalButton(
-                        modifier = Modifier.weight(1.15f),
-                        enabled = actions.shizukuEnabled,
-                        shape = MaterialTheme.shapes.extraLarge,
-                        onClick = { activity?.let(AndroidAutoPackageInstaller::installDirectFromHome) }
-                    ) {
-                        Icon(Icons.Rounded.PhoneAndroid, contentDescription = null,
-                            modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("Shizuku direct", maxLines = 1)
+                        Icon(Icons.Rounded.FileOpen, contentDescription = null,
+                            modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (state.success) "Choose another APK" else "Choose APK")
                     }
                 }
-                TextButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = actions.systemEnabled,
-                    onClick = { activity?.installApkWithSystem() },
-                ) { Text("Android system installer") }
+                DashboardPresentation.InstallerPrimaryAction.INSTALL -> {
+                    Button(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        enabled = actions.systemEnabled && sdkSupported,
+                        onClick = { activity?.installRecommendedApk() },
+                    ) {
+                        Icon(Icons.Rounded.InstallMobile, contentDescription = null,
+                            modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Install")
+                    }
+                    Text(if (server.serviceReady && !server.starting && !server.stopping)
+                        "Automatic · Shizuku assisted"
+                        else "Automatic · Android system installer",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                DashboardPresentation.InstallerPrimaryAction.NONE -> Unit
+            }
+            if (actions.showMethods) {
+                if (actions.chooseEnabled) {
+                    Row(modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            onClick = {
+                                AndroidAutoPackageInstaller.cancelSelection(context)
+                                showDetails = false
+                                showMethods = false
+                            }
+                        ) { Text("Cancel", maxLines = 1) }
+                        if (!state.success) {
+                            TextButton(
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                onClick = {
+                                    picker.launch(arrayOf("application/vnd.android.package-archive",
+                                        "application/octet-stream"))
+                                }
+                            ) { Text("Change APK") }
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable { showMethods = !showMethods },
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("Advanced options", modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelLarge)
+                            Icon(if (showMethods) Icons.Rounded.KeyboardArrowUp
+                                else Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = if (showMethods) "Hide installation options"
+                                    else "Show installation options",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (showMethods) {
+                        FilledTonalButton(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            enabled = actions.shizukuEnabled && sdkSupported,
+                            onClick = { activity?.installAssistedApk() }
+                        ) { Text("Shizuku assisted") }
+                        FilledTonalButton(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            enabled = actions.shizukuEnabled && sdkSupported,
+                            onClick = { activity?.let(AndroidAutoPackageInstaller::installDirectFromHome) }
+                        ) { Text("Shizuku direct", maxLines = 1) }
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            enabled = actions.systemEnabled && sdkSupported,
+                            onClick = { activity?.installApkWithSystem() },
+                        ) { Text("Android system installer") }
+                        Text("Manual methods are for troubleshooting. Installation does not guarantee Android Auto visibility.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             if (hostVersion != null && (showDetails || state.success)) {
                 TextButton(onClick = {
                     activity?.let { CarApkInspection.openSettings(it) }
                 }, enabled = activity != null && !state.busy && !state.pending,
-                    modifier = Modifier.fillMaxWidth()) { Text("Android Auto settings") }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("Android Auto settings")
+                }
             }
             val hasDetails = state.packageName != null || state.installMethod != null ||
                 state.initiatingPackage != null || state.installingPackage != null ||
@@ -208,7 +230,7 @@ internal fun AndroidAutoInstallerCard() {
                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

@@ -50,6 +50,21 @@ class DashboardPresentationTest {
                         }
     }
 
+    @Test fun installerPrimaryActionReflectsAllStateCombinations() {
+        for (selected in listOf(false, true))
+            for (busy in listOf(false, true))
+                for (pending in listOf(false, true))
+                    for (installed in listOf(false, true)) {
+                        val expected = when {
+                            busy || pending -> DashboardPresentation.InstallerPrimaryAction.NONE
+                            !selected || installed -> DashboardPresentation.InstallerPrimaryAction.CHOOSE
+                            else -> DashboardPresentation.InstallerPrimaryAction.INSTALL
+                        }
+                        assertEquals(expected, DashboardPresentation.installerPrimaryAction(
+                            selected, busy, pending, installed))
+                    }
+    }
+
     @Test fun installerButtonsUseAvailabilityPolicy() {
         val source = java.io.File("src/main/java/dev/n2k02/localadb/AndroidAutoInstallerCard.kt").readText()
         assertTrue(source.contains("if (actions.showMethods) {"))

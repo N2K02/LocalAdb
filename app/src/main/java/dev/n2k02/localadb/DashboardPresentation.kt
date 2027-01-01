@@ -42,6 +42,15 @@ internal object DashboardPresentation {
         return InstallerActions(idle, selected, canInstall, canInstall && shizukuReady)
     }
 
+    enum class InstallerPrimaryAction { CHOOSE, INSTALL, NONE }
+
+    fun installerPrimaryAction(selected: Boolean, busy: Boolean, pending: Boolean,
+                               installed: Boolean): InstallerPrimaryAction = when {
+        busy || pending -> InstallerPrimaryAction.NONE
+        !selected || installed -> InstallerPrimaryAction.CHOOSE
+        else -> InstallerPrimaryAction.INSTALL
+    }
+
     fun permissionCoverage(finished: Boolean, grantedCount: Int, unavailableCount: Int): Float? {
         if (!finished || grantedCount < 0 || unavailableCount < 0) return null
         val total = grantedCount + unavailableCount
