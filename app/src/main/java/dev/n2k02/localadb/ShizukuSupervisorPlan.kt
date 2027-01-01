@@ -33,18 +33,42 @@ internal object ShizukuSupervisorPlan {
         require(ShizukuNativeLibraries.select(listOf(abi.apkAbi)) == abi)
         return abi.serverAbi
     }
-    private fun requireDirectory(path: String, root: Boolean): String {
+    private fun requireDirectory(path: String, root: Boolean, create: Boolean = true): String {
+        // Fixed application-owned paths only. Never chmod a symlink, foreign
+        // directory, parent /data/local/tmp, or any directory recursively.
+        val stage = if (root) "root" else if (path == "$ROOT/lib") "lib" else "abi"
+        fun fail(reason: String) = "{ echo localadb_dir:$stage:$reason; exit 1; }"
         val modes = if (root) "[ \"${dollar}mode\" = 700 ]" else "{ [ \"${dollar}mode\" = 700 ] || [ \"${dollar}mode\" = 755 ]; }"
-        return "test ! -L $path && { test -d $path || { umask 077; mkdir $path; }; } && " +
-            "test -d $path && test ! -L $path && [ \"${dollar}(stat -c %u $path)\" = 2000 ] && " +
-            "mode=${dollar}(stat -c %a $path) && $modes"
+        val make = if (create) "{ test -d $path || { test ! -e $path || ${fail("not_directory")}; mkdir -m 700 $path || ${fail("mkdir_failed")}; }; }"
+            else "test -d $path"
+        val owner = "[ \"${dollar}(stat -c %u $path)\" = 2000 ]"
+        return "{ test ! -L $path || ${fail("symlink")}; " +
+            "$make || ${fail("missing")}; " +
+            "test -d $path && test ! -L $path || ${fail("not_directory")}; " +
+            "$owner || ${fail("wrong_owner")}; " +
+            "mode=${dollar}(stat -c %a $path) || ${fail("stat_failed")}; " +
+            "if ! $modes; then test -d $path && test ! -L $path && $owner && chmod 700 $path || ${fail("chmod_failed")}; fi; " +
+            "test -d $path && test ! -L $path && $owner || ${fail("ownership_changed")}; " +
+            "mode=${dollar}(stat -c %a $path) && $modes || ${fail("mode_invalid")}; " +
+            "test -r $path && test -w $path && test -x $path || ${fail("access_denied")}; true; }"
     }
     fun verifiedExistingRoot(): String = "( test -d $ROOT && test ! -L $ROOT && " +
         "[ \"${dollar}(stat -c %u $ROOT)\" = 2000 ] && [ \"${dollar}(stat -c %a $ROOT)\" = 700 ] && " +
         "echo localadb_owned_root )"
+    fun repairExistingRoot(): String = "( " + requireDirectory(ROOT, true, create = false) + " && echo localadb_owned_root )"
     fun prepareDirectories(abi: ShizukuNativeLibraries.Target): String =
-        "( " + requireDirectory(ROOT, true) + " && " + requireDirectory("$ROOT/lib", false) + " && " +
+        "( [ \"${dollar}(id -u)\" = 2000 ] || { echo localadb_dir:shell:wrong_uid; exit 1; }; " +
+            "test -d /data/local/tmp && test -w /data/local/tmp && test -x /data/local/tmp || { echo localadb_dir:parent:access_denied; exit 1; }; " +
+            requireDirectory(ROOT, true) + " && " + requireDirectory("$ROOT/lib", false) + " && " +
             requireDirectory("$ROOT/lib/${shortAbi(abi)}", false) + " && echo localadb_supervisor_dirs_ready )"
+    fun directoryFailure(output: String, exit: Int, truncated: Boolean): String {
+        if (truncated) return "directory response truncated"
+        val marker = Regex("localadb_dir:(shell|parent|root|lib|abi):(wrong_uid|access_denied|symlink|not_directory|mkdir_failed|missing|wrong_owner|stat_failed|chmod_failed|ownership_changed|mode_invalid)")
+        val matches = output.lineSequence().mapNotNull { marker.matchEntire(it.trim()) }.take(2).toList()
+        if (matches.size != 1) return "directory check returned exit $exit without a valid failure marker"
+        val (stage, reason) = matches.single().destructured
+        return "$stage: " + reason.replace('_', ' ')
+    }
     fun destination(payload: Payload, abi: ShizukuNativeLibraries.Target): String = when (payload) {
         Payload.BASE -> "$ROOT/base.apk"
         Payload.STARTER -> "$ROOT/libshizuku.so"

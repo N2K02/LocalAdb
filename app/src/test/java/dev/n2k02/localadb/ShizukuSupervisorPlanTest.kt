@@ -30,6 +30,22 @@ class ShizukuSupervisorPlanTest {
         }
     }
 
+    @Test fun repairsOnlyExactOwnedDirectoryAndReportsBoundedFailures() {
+        val abi = ShizukuNativeLibraries.select(listOf("arm64-v8a"))
+        val dirs = plan.prepareDirectories(abi)
+        assertTrue(dirs.contains("mkdir -m 700 ${plan.ROOT}"))
+        assertTrue(dirs.indexOf("stat -c %u ${plan.ROOT}") < dirs.indexOf("chmod 700 ${plan.ROOT}"))
+        assertFalse(dirs.contains("chmod -R"))
+        assertFalse(dirs.contains("chmod 700 /data/local/tmp;"))
+        assertFalse(plan.repairExistingRoot().contains("mkdir "))
+        assertTrue(dirs.contains("localadb_dir:root:wrong_owner"))
+        assertTrue(dirs.contains("localadb_dir:abi:access_denied"))
+        assertEquals("root: wrong owner", plan.directoryFailure("localadb_dir:root:wrong_owner",1,false))
+        assertEquals("abi: chmod failed", plan.directoryFailure("localadb_dir:abi:chmod_failed",1,false))
+        assertEquals("directory response truncated", plan.directoryFailure("localadb_dir:root:symlink",1,true))
+        assertEquals("directory check returned exit 1 without a valid failure marker",plan.directoryFailure("unknown raw shell output",1,false))
+    }
+
     @Test fun manifestRejectsMalformedOrInjectedValuesAndWrongAbi() {
         assertEquals(digest, plan.parsePins(manifest).supervisor)
         for (bad in listOf("", manifest + "unexpected=$digest\n", manifest + "\n", manifest.replace("starter=", "base="),

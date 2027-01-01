@@ -392,7 +392,7 @@ internal object NativeShizukuManager {
             var ownedPidStopped = false
             val shellOwned = AdbEngine.status.value.connected && AdbTransport.isConnected &&
                 AdbTransport.exec("id -u", 3_000).getOrNull()?.trim() == "2000" &&
-                AdbTransport.exec(ShizukuSupervisorPlan.verifiedExistingRoot(), 5_000).getOrNull()?.trim() == "localadb_owned_root"
+                AdbTransport.exec(ShizukuSupervisorPlan.repairExistingRoot(), 5_000).getOrNull()?.trim() == "localadb_owned_root"
             if (generation != null && shellOwned) {
                 proof = cancelSupervisor(context, generation)
             }
@@ -515,9 +515,11 @@ internal object NativeShizukuManager {
             // Preserve the existing authorized owner/UID gate. Prepare only
             // exact own regular files, with bounded fixed-path extraction and
             // atomic rename after each original asset digest verification.
-            val directories = AdbTransport.exec(ShizukuSupervisorPlan.prepareDirectories(native), 15_000).getOrThrow()
-            if (directories.trim() != "localadb_supervisor_dirs_ready") {
-                error("Could not verify LocalADB-owned shell directories")
+            val directories = AdbTransport.execVerifiedUserCommand(ShizukuSupervisorPlan.prepareDirectories(native), 15_000).getOrThrow()
+            if (directories.exitCode != 0 || directories.truncated || directories.output.trim() != "localadb_supervisor_dirs_ready") {
+                val reason = ShizukuSupervisorPlan.directoryFailure(directories.output, directories.exitCode, directories.truncated)
+                Log.w(TAG, "Shell directory verification: $reason")
+                error("Could not verify LocalADB-owned shell directories: $reason")
             }
             val ordered = listOf(ShizukuSupervisorPlan.Payload.SUPERVISOR) +
                 ShizukuSupervisorPlan.Payload.entries.filter { it != ShizukuSupervisorPlan.Payload.SUPERVISOR }
