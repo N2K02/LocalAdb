@@ -39,7 +39,7 @@ internal object NativeShizukuLifecycle {
     @JvmStatic private external fun nativeEvaluate(op: Int, flags: Int, a: Long, b: Long): Long
 
     fun shellSnapshot(current: Boolean, granted: Long, denied: Long): Long? = try {
-        if (!enabled) null else nativeEvaluate(13, if (current) 1 else 0, granted, denied)
+        if (!enabled) null else nativeEvaluate(14, if (current) 1 else 0, granted, denied)
             .takeIf { it in 0L..0xfffffL }
     } catch (_: LinkageError) {
         null

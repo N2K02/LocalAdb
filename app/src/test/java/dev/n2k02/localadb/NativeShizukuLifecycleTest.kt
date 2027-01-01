@@ -12,6 +12,16 @@ class NativeShizukuLifecycleTest {
         }
     }
 
+    @Test fun shellSnapshotIsNativeOnlyAndRejectsConflicts() {
+        val p = NativeShizukuLifecycle
+        assertNull(p.shellSnapshot(false, 1, 2))
+        assertNull(p.shellSnapshot(true, 1, 1))
+        assertNull(p.shellSnapshot(true, 1024, 0))
+        if (System.getProperty("localadb.shizuku.native.required") == "true") {
+            assertEquals(2049L, p.shellSnapshot(true, 1, 2))
+        }
+    }
+
     @Test fun exhaustiveNativeAndKotlinParity() {
         val policy = NativeShizukuLifecycle
         val values = longArrayOf(Long.MIN_VALUE, -1, 0, 1, 2, 4, 8, 9, 12, 13, 2000, 10_000, 59_999,
