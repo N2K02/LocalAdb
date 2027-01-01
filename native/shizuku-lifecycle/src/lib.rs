@@ -27,6 +27,9 @@ const RETRY_DELAY: i32 = 10;
 const RECOVERY_POLL: i32 = 11;
 const CONSENT_FRESH: i32 = 12;
 const CONSENT_MAX_AGE_MS: i64 = 300_000;
+const RECOVERY_ROUTE: i32 = 15;
+const ROUTE_PATIENCE: i32 = 16;
+const MISSED_RECOVERY_DUE: i32 = 17;
 
 fn bit(flags: i32, n: u32) -> bool {
     flags & (1 << n) != 0
@@ -126,6 +129,32 @@ fn evaluate(op: i32, flags: i32, a: i64, b: i64) -> i64 {
         // Monotonic, process-local consent freshness only. Actual user,
         // package and original Binder identity are checked in Android.
         CONSENT_FRESH if flags == 0 && a >= 0 && b >= a => (b - a <= CONSENT_MAX_AGE_MS) as i64,
+        // TCP consent/listener, Wi-Fi, wireless listener, restore already
+        // permitted by the managed platform controller. This is not a grant.
+        RECOVERY_ROUTE if flags & !31 == 0 && a == 0 && b == 0 => {
+            if (bit(flags, 0) && bit(flags, 1)) || (bit(flags, 2) && bit(flags, 3)) {
+                0 // OPEN
+            } else if !bit(flags, 2) {
+                2 // NO_WIFI
+            } else if bit(flags, 4) {
+                1 // SOON
+            } else {
+                3 // CLOSED
+            }
+        }
+        ROUTE_PATIENCE if flags & !1 == 0 && (0..=3).contains(&a) && b == 0 => {
+            match (a, bit(flags, 0)) {
+                (1 | 2, true) => i64::MAX,
+                (1, false) => 20_000,
+                (3, true) => 45_000,
+                _ => 0,
+            }
+        }
+        MISSED_RECOVERY_DUE
+            if flags == 0 && (i64::from(i32::MIN)..=i64::from(i32::MAX)).contains(&a) && b == 0 =>
+        {
+            (a < 4 || a % 8 == 0) as i64
+        }
         _ => INVALID,
     }
 }
@@ -282,6 +311,37 @@ mod tests {
         }
         assert_eq!(evaluate(RETRY_DELAY, 0, 9, 0), INVALID);
         assert_eq!(evaluate(RECOVERY_POLL, 0, 0, -1), INVALID);
+    }
+
+    #[test]
+    fn recovery_route_and_patience_match_original_wait_policy() {
+        for flags in 0..32 {
+            let expected = if flags & 3 == 3 || flags & 12 == 12 {
+                0
+            } else if flags & 4 == 0 {
+                2
+            } else if flags & 16 != 0 {
+                1
+            } else {
+                3
+            };
+            assert_eq!(evaluate(RECOVERY_ROUTE, flags, 0, 0), expected);
+        }
+        let short = [0, 20_000, 0, 0];
+        let long = [0, i64::MAX, i64::MAX, 45_000];
+        for route in 0..4 {
+            assert_eq!(evaluate(ROUTE_PATIENCE, 0, route, 0), short[route as usize]);
+            assert_eq!(evaluate(ROUTE_PATIENCE, 1, route, 0), long[route as usize]);
+        }
+        assert_eq!(evaluate(RECOVERY_ROUTE, 32, 0, 0), INVALID);
+        assert_eq!(evaluate(ROUTE_PATIENCE, 1, 4, 0), INVALID);
+        for misses in -8..=100 {
+            assert_eq!(
+                evaluate(MISSED_RECOVERY_DUE, 0, misses, 0),
+                (misses < 4 || misses % 8 == 0) as i64
+            );
+        }
+        assert_eq!(evaluate(MISSED_RECOVERY_DUE, 0, i64::MAX, 0), INVALID);
     }
 
     #[test]

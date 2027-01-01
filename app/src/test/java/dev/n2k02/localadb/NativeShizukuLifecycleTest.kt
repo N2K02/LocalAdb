@@ -40,6 +40,37 @@ class NativeShizukuLifecycleTest {
         requireNativeWhenProvisioned()
     }
 
+    @Test fun recoveryRoutePatienceAndMissedChecksUseNativeWithoutChangingPolicy() {
+        val p = NativeShizukuLifecycle
+        for (flags in 0..31) {
+            fun bit(n: Int) = flags and (1 shl n) != 0
+            val restore = if (bit(4)) RestorePolicy.Decision.RESTORE_LATER else RestorePolicy.Decision.USER_DISABLED
+            val expected = when {
+                bit(0) && bit(1) || bit(2) && bit(3) -> RecoveryLoop.Route.OPEN
+                !bit(2) -> RecoveryLoop.Route.NO_WIFI
+                bit(4) -> RecoveryLoop.Route.SOON
+                else -> RecoveryLoop.Route.CLOSED
+            }
+            assertEquals(expected, RecoveryLoop.route(bit(0), bit(1), bit(2), bit(3), restore))
+        }
+        for (route in RecoveryLoop.Route.entries) for (patient in listOf(false, true)) {
+            val expected = when (route) {
+                RecoveryLoop.Route.OPEN -> 0L
+                RecoveryLoop.Route.SOON -> if (patient) Long.MAX_VALUE else 20_000L
+                RecoveryLoop.Route.NO_WIFI -> if (patient) Long.MAX_VALUE else 0L
+                RecoveryLoop.Route.CLOSED -> if (patient) 45_000L else 0L
+            }
+            assertEquals(expected, RecoveryLoop.patience(route, patient))
+        }
+        for (misses in (-100..1000).toList() + listOf(Int.MIN_VALUE, Int.MAX_VALUE))
+            assertEquals(misses < 4 || misses % 8 == 0, MissedRecovery.due(misses))
+        for (op in 15..17) for (flags in -1..33)
+            for (a in listOf(Long.MIN_VALUE, -1L, 0L, 1L, 2L, 3L, 4L, 8L, Long.MAX_VALUE))
+                for (b in listOf(-1L, 0L, 1L))
+                    assertEquals(p.fallback(op, flags, a, b), p.evaluateForTesting(op, flags, a, b))
+        requireNativeWhenProvisioned()
+    }
+
     @Test fun stopBusyAndWrongIdentityNeverAuthorizeLaunch() {
         val p = NativeShizukuLifecycle
         assertFalse(p.shouldRecover(true, true, true, false, false, Long.MAX_VALUE))

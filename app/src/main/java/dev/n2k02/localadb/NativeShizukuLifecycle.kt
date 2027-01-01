@@ -22,6 +22,9 @@ internal object NativeShizukuLifecycle {
     internal const val RECOVERY_POLL = 11
     internal const val CONSENT_FRESH = 12
     internal const val CONSENT_MAX_AGE_MS = 300_000L
+    internal const val RECOVERY_ROUTE = 15
+    internal const val ROUTE_PATIENCE = 16
+    internal const val MISSED_RECOVERY_DUE = 17
 
     private val used = AtomicBoolean(false)
     @Volatile private var enabled = try {
@@ -96,6 +99,23 @@ internal object NativeShizukuLifecycle {
                 if (bit(flags, 0)) 60_000L else if (a < 2) 10_000L else b.coerceIn(10_000L, 60_000L)
             op == CONSENT_FRESH && flags == 0 && a >= 0 && b >= a ->
                 (b - a <= CONSENT_MAX_AGE_MS).number()
+            op == RECOVERY_ROUTE && flags and 31.inv() == 0 && a == 0L && b == 0L ->
+                when {
+                    bit(flags, 0) && bit(flags, 1) || bit(flags, 2) && bit(flags, 3) -> 0L
+                    !bit(flags, 2) -> 2L
+                    bit(flags, 4) -> 1L
+                    else -> 3L
+                }
+            op == ROUTE_PATIENCE && flags and 1.inv() == 0 && a in 0L..3L && b == 0L ->
+                when (a) {
+                    1L -> if (bit(flags, 0)) Long.MAX_VALUE else 20_000L
+                    2L -> if (bit(flags, 0)) Long.MAX_VALUE else 0L
+                    3L -> if (bit(flags, 0)) 45_000L else 0L
+                    else -> 0L
+                }
+            op == MISSED_RECOVERY_DUE && flags == 0 &&
+                a in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() && b == 0L ->
+                (a < 4 || a % 8 == 0L).number()
             else -> INVALID
         }
     }
@@ -182,4 +202,25 @@ internal object NativeShizukuLifecycle {
             remainingMs.coerceAtLeast(0))
     fun consentFresh(createdMs: Long, nowMs: Long): Boolean =
         evaluate(CONSENT_FRESH, 0, createdMs, nowMs) == 1L
+
+    fun recoveryRoute(tcpAllowed: Boolean, tcpListening: Boolean, wifi: Boolean,
+                      wireless: Boolean, restorePending: Boolean): RecoveryLoop.Route =
+        when (evaluate(RECOVERY_ROUTE, mask(tcpAllowed, 0) or mask(tcpListening, 1) or
+            mask(wifi, 2) or mask(wireless, 3) or mask(restorePending, 4))) {
+            0L -> RecoveryLoop.Route.OPEN
+            1L -> RecoveryLoop.Route.SOON
+            2L -> RecoveryLoop.Route.NO_WIFI
+            else -> RecoveryLoop.Route.CLOSED
+        }
+
+    fun routePatience(route: RecoveryLoop.Route, patient: Boolean): Long =
+        evaluate(ROUTE_PATIENCE, mask(patient, 0), when (route) {
+            RecoveryLoop.Route.OPEN -> 0L
+            RecoveryLoop.Route.SOON -> 1L
+            RecoveryLoop.Route.NO_WIFI -> 2L
+            RecoveryLoop.Route.CLOSED -> 3L
+        })
+
+    fun missedRecoveryDue(misses: Int): Boolean =
+        evaluate(MISSED_RECOVERY_DUE, 0, misses.toLong()) == 1L
 }
