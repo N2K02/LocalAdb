@@ -29,6 +29,12 @@ internal class AdaptiveFailureBudget {
             launchUncertain = old.launchUncertain && !afterStop) }
     }
 
+    /** Exact previous-generation shutdown proof clears uncertainty only.
+     * Automatic recovery must not bypass an integrity block or erase backoff. */
+    fun confirmedStopped() {
+        state.updateAndGet { old -> old.copy(launchUncertain = false) }
+    }
+
     fun elapsedMs(nowMs: Long, lastAttemptMs: Long): Long {
         val last = maxOf(if (lastAttemptMs > 0) lastAttemptMs else -1, state.get().lastFailureMs)
         return if (last < 0) Long.MAX_VALUE else (nowMs.coerceAtLeast(last) - last)

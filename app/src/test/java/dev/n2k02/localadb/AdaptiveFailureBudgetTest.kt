@@ -59,17 +59,46 @@ class AdaptiveFailureBudgetTest {
             observe("$expected $payload\n$wrong $payload"))
     }
 
-    @Test fun ambiguousLaunchRequiresExplicitRestartOrVerifiedBinder() {
+    @Test fun ambiguousLaunchRequiresProvedStopOrVerifiedBinder() {
         val budget = AdaptiveFailureBudget()
         budget.failed(5, false, true)
         assertTrue(budget.snapshot().launchUncertain)
         budget.explicitRetry()
         assertTrue(budget.snapshot().launchUncertain)
-        budget.explicitRetry(afterStop = true)
+        budget.confirmedStopped()
         assertFalse(budget.snapshot().launchUncertain)
+        assertEquals(1, budget.snapshot().failures)
+        budget.failed(6, true, true)
+        budget.confirmedStopped()
+        assertTrue(budget.snapshot().integrityBlocked)
+        assertFalse(budget.snapshot().launchUncertain)
+        assertEquals(2, budget.snapshot().failures)
         budget.failed(6, false, true)
         budget.verifiedReady()
         assertFalse(budget.snapshot().launchUncertain)
+    }
+
+    @Test fun droppedLaunchCanRecoverOnlyAfterBackoffAndConfirmedStop() {
+        val budget = AdaptiveFailureBudget()
+        budget.failed(100_000, false, true)
+        assertFalse(ShizukuRecoveryPolicy.shouldRecover(false, true, false, false, false,
+            budget.elapsedMs(200_000, 100_000), budget.snapshot().failures))
+        assertFalse(ShizukuRecoveryPolicy.shouldRecover(true, true, false, false, false,
+            budget.elapsedMs(189_999, 100_000), budget.snapshot().failures))
+        assertTrue(ShizukuRecoveryPolicy.shouldRecover(true, true, false, false, false,
+            budget.elapsedMs(190_000, 100_000), budget.snapshot().failures))
+        assertTrue(budget.snapshot().launchUncertain)
+        val proof = ShizukuSupervisorPlan.stoppedProof(
+            ShizukuSupervisorPlan.CancelProof.MAY_HAVE_STARTED, false, false, 1, 1, false)
+        assertFalse(proof)
+        assertTrue(budget.snapshot().launchUncertain)
+        assertTrue(ShizukuSupervisorPlan.stoppedProof(
+            ShizukuSupervisorPlan.CancelProof.MAY_HAVE_STARTED, false, false, 1, 1, true))
+        budget.confirmedStopped()
+        assertFalse(budget.snapshot().launchUncertain)
+        assertEquals(1, budget.snapshot().failures)
+        budget.verifiedReady()
+        assertEquals(0, budget.snapshot().failures)
     }
 
     @Test fun oneHourPersistentFailureSimulationCountsAttemptsAndHelperPolls() {
@@ -114,7 +143,14 @@ class AdaptiveFailureBudgetTest {
         val manager = path.resolve("NativeShizukuManager.kt").readText()
         val engine = path.resolve("AdbEngine.kt").readText()
         assertTrue(manager.contains("if (ready) failureBudget.verifiedReady()"))
-        assertTrue(manager.contains("if (recovery.integrityBlocked || recovery.launchUncertain) return"))
+        assertTrue(manager.contains("if (recovery.integrityBlocked) return"))
+        assertFalse(manager.contains("if (recovery.integrityBlocked || recovery.launchUncertain) return"))
+        val start = manager.substringAfter("private suspend fun startLocked(")
+        assertTrue(start.indexOf("stopLocked(app, restarting = true, automaticRecovery = true)") in
+            0 until start.indexOf("ShizukuSupervisorPlan.prepareDirectories"))
+        assertTrue(start.indexOf("saveSupervisorGeneration(app, generation)") <
+            start.indexOf("uncertainLaunch = true", start.indexOf("saveSupervisorGeneration(app, generation)")))
+        assertTrue(manager.contains("if (automaticRecovery) failureBudget.confirmedStopped()"))
         assertTrue(manager.contains("if (!wanted && recovery.integrityBlocked) return"))
         assertTrue(manager.contains("failedAttempts = recovery.failures"))
         assertTrue(manager.contains("failureBudget.explicitRetry()"))

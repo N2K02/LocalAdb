@@ -194,15 +194,11 @@ internal object NativeShizukuManager {
             failureBudget.explicitRetry()
         }
         val recovery = failureBudget.snapshot()
-        if (recovery.launchUncertain && !state.value.serviceReady) {
-            pendingStart = false
-            state.update { it.copy(launchRetryBlocked = true,
-                message = "Previous launch was not verified. Tap Restart to recheck and stop the old server first.") }
-            return
-        }
         val wanted = explicit || pendingStart
         if (!wanted && recovery.integrityBlocked) return
         val previous = launch
+        if (recovery.launchUncertain && !wanted &&
+            failureBudget.remainingMs(SystemClock.elapsedRealtime(), lastAttemptMs) > 0L) return
         when (NativeShizukuLifecycle.queuePlan(wanted, autostart(app),
             manuallyStopped(app), previous?.isCompleted == false)) {
             NativeShizukuLifecycle.QueuePlan.PAUSED -> {
@@ -243,7 +239,7 @@ internal object NativeShizukuManager {
         if (shuttingDown || AdbSettings.stopped(app)) return
         refresh(app)
         val recovery = failureBudget.snapshot()
-        if (recovery.integrityBlocked || recovery.launchUncertain) return
+        if (recovery.integrityBlocked) return
         val sinceLastAttempt = failureBudget.elapsedMs(SystemClock.elapsedRealtime(), lastAttemptMs)
         if (!ShizukuRecoveryPolicy.shouldRecover(
                 adbVerified = AdbEngine.status.value.connected && AdbTransport.isConnected,
@@ -262,7 +258,7 @@ internal object NativeShizukuManager {
     fun adaptiveCheckPace(context: Context, base: Long, adbVerifiedAndWatchdog: Boolean): Long {
         if (!adbVerifiedAndWatchdog || state.value.serviceReady) return base
         val recovery = failureBudget.snapshot()
-        val paused = recovery.integrityBlocked || recovery.launchUncertain || manuallyStopped(context) || !autostart(context)
+        val paused = recovery.integrityBlocked || manuallyStopped(context) || !autostart(context)
         return NativeShizukuLifecycle.recoveryPollMs(recovery.failures,
             failureBudget.remainingMs(SystemClock.elapsedRealtime(), lastAttemptMs), paused)
     }
@@ -333,7 +329,7 @@ internal object NativeShizukuManager {
         return ShizukuSupervisorPlan.cancelProof(cancel.exitCode, cancel.output, cancel.truncated)
     }
 
-    private suspend fun stopLocked(context: Context, restarting: Boolean = false) {
+    private suspend fun stopLocked(context: Context, restarting: Boolean = false, automaticRecovery: Boolean = false) {
         state.update { it.copy(starting = false, stopping = true,
             message = if (restarting) "Stopping old server for restart…" else "Stopping Shizuku server…") }
         Log.i(TAG, if (restarting) "Restart requested" else "Manual Stop requested")
@@ -342,6 +338,9 @@ internal object NativeShizukuManager {
             ensureValidOwnership(context)
             val generation = supervisorGeneration(context)
             val earlierBinder = binderReady(context)
+            // Do not interrupt a healthy Binder that appeared while automatic
+            // recovery was waiting for the operation mutex.
+            if (automaticRecovery && earlierBinder) { state.update { it.copy(stopping = false) }; refresh(context); return }
             val earlierBoot = context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt(SUPERVISOR_BOOT, -1)
             var proof = if (generation == null) ShizukuSupervisorPlan.CancelProof.IDLE
                 else ShizukuSupervisorPlan.CancelProof.UNCONFIRMED
@@ -354,13 +353,14 @@ internal object NativeShizukuManager {
             }
             // Cancel/acknowledge its own supervisor before stopping an already
             // detached existing server. Ack alone is never Binder stop proof.
-            val binderExitSent = if (binderReady(context)) {
+            val binderExitSent = if (!automaticRecovery && binderReady(context)) {
                 runCatching { Shizuku.exit(); true }.onFailure {
                     Log.w(TAG, "Binder exit failed", it)
                 }.getOrDefault(false)
             } else false
             // Only kill a process we previously started: its own private PID file
             // AND a unique process name must match. Do not kill an external Shizuku.
+            if (automaticRecovery && binderReady(context)) { state.update { it.copy(stopping = false) }; refresh(context); return }
             if (shellOwned) {
                 val dir = serverDirectory(context)
                 // The native starter logs its detached server PID.
@@ -393,7 +393,8 @@ internal object NativeShizukuManager {
             }
             val ready = binderReady(context)
             cancellationConfirmed = ShizukuSupervisorPlan.stoppedProof(proof, earlierBinder && binderExitSent, ready,
-                earlierBoot, AdbSettings.boot(context), ownedPidStopped)
+                earlierBoot, AdbSettings.boot(context), ownedPidStopped) &&
+                (!automaticRecovery || generation != null)
             if (ready || !cancellationConfirmed) {
                 if (!cancellationConfirmed) failureBudget.failed(SystemClock.elapsedRealtime(), false, true)
                 state.value = Status(serviceReady = ready, shellUid = if (ready) Process.SHELL_UID else null,
@@ -403,6 +404,7 @@ internal object NativeShizukuManager {
                         else "Stop requested, but Shizuku Binder is still active.")
             } else {
                 saveSupervisorGeneration(context, null)
+                if (automaticRecovery) failureBudget.confirmedStopped()
                 if (shellOwned) AdbTransport.exec("rm -f " + serverDirectory(context) + "/server.pid " +
                     serverDirectory(context) + "/starter.pid", 3_000)
                 state.value = Status(manuallyStopped = manuallyStopped(context),
@@ -442,12 +444,25 @@ internal object NativeShizukuManager {
             check(app.packageName == ShizukuSupervisorPlan.PACKAGE && dir == ShizukuSupervisorPlan.ROOT) {
                 "Unsupported LocalADB package path"
             }
+            // A process death or ambiguous PREPARE/LAUNCH may leave a generation.
+            // Prove shutdown before touching any launch payload; never simply
+            // clear uncertainty or trust a missing Binder as proof of stop.
+            if (supervisorGeneration(app) != null || failureBudget.snapshot().launchUncertain) {
+                if (binderReady(app)) { refresh(app); return }
+                uncertainLaunch = true
+                stopLocked(app, restarting = true, automaticRecovery = true)
+                if (state.value.serviceReady) return
+                if (state.value.launchRetryBlocked || failureBudget.snapshot().launchUncertain ||
+                    supervisorGeneration(app) != null) {
+                    error("Previous launch could not be stopped safely; recovery will retry after backoff")
+                }
+                uncertainLaunch = false
+                state.update { it.copy(starting = true) }
+            }
             val native = ShizukuNativeLibraries.select(Build.SUPPORTED_ABIS.toList())
-            val pins = try { ShizukuSupervisorAssets.readPins(app, native) }
-            catch (failure: Exception) { uncertainLaunch = true; throw failure }
+            val pins = ShizukuSupervisorAssets.readPins(app, native)
             if (pins.base != SERVER_SHA256) {
                 confirmedDigestMismatch = true
-                uncertainLaunch = true
                 error("Embedded Shizuku payload pin mismatch")
             }
             // Preserve the existing authorized owner/UID gate. Prepare only
@@ -455,7 +470,6 @@ internal object NativeShizukuManager {
             // atomic rename after each original asset digest verification.
             val directories = AdbTransport.exec(ShizukuSupervisorPlan.prepareDirectories(native), 15_000).getOrThrow()
             if (directories.trim() != "localadb_supervisor_dirs_ready") {
-                uncertainLaunch = true
                 error("Could not verify LocalADB-owned shell directories")
             }
             val ordered = listOf(ShizukuSupervisorPlan.Payload.SUPERVISOR) +
@@ -469,19 +483,7 @@ internal object NativeShizukuManager {
                     ShizukuSupervisorPlan.destination(payload, native))
                 confirmedDigestMismatch = readback == AdaptiveFailureBudget.Companion.DigestReadback.MISMATCH
                 if (readback != AdaptiveFailureBudget.Companion.DigestReadback.VERIFIED) {
-                    uncertainLaunch = true
                     error("Could not verify exact Shizuku ${payload.endpoint} extraction")
-                }
-                if (payload == ShizukuSupervisorPlan.Payload.SUPERVISOR && supervisorGeneration(app) != null) {
-                    if (binderReady(app)) { refresh(app); return }
-                    // A previous app process may have died during launch.
-                    // Never overwrite its starter/payload before cancel/stop.
-                    stopLocked(app, restarting = true)
-                    if (state.value.serviceReady || state.value.launchRetryBlocked) {
-                        uncertainLaunch = true
-                        error("Previous launch could not be stopped safely")
-                    }
-                    state.update { it.copy(starting = true) }
                 }
             }
             // The exact signed supervisor is the only launch entrypoint on
@@ -491,11 +493,11 @@ internal object NativeShizukuManager {
             ensureValidOwnership(app)
             currentCoroutineContext().ensureActive()
             state.update { it.copy(message = "Starting verified Rust launch supervisor…") }
-            uncertainLaunch = true
             val generation = java.util.UUID.randomUUID().toString().replace("-", "")
             // Save before prepare, so even a process death cannot leave an
             // actual launched generation unknown to the next authenticated stop.
             saveSupervisorGeneration(app, generation)
+            uncertainLaunch = true
             val prepared = AdbTransport.execVerifiedUserCommand(
                 ShizukuSupervisorPlan.command(ShizukuSupervisorPlan.Operation.PREPARE, generation), 6_000).getOrThrow()
             check(ShizukuSupervisorPlan.acknowledged(ShizukuSupervisorPlan.Operation.PREPARE,

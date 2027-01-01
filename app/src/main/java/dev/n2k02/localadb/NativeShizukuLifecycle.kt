@@ -121,25 +121,17 @@ internal object NativeShizukuLifecycle {
     }
 
     private fun evaluate(op: Int, flags: Int, a: Long = 0, b: Long = 0): Long {
-        val expected = fallback(op, flags, a, b)
-        if (!enabled) return expected
+        if (!enabled) return fallback(op, flags, a, b)
         return try {
             val native = nativeEvaluate(op, flags, a, b)
-            if (native == expected) {
-                if (!used.get()) used.set(true)
-                native
-            } else {
-                // Early staged migration is shadow-protected: any discrepancy
-                // disables this process's native policy. Kotlin remains exact.
-                enabled = false
-                expected
-            }
+            used.set(true)
+            native
         } catch (_: LinkageError) {
             enabled = false
-            expected
+            fallback(op, flags, a, b)
         } catch (_: SecurityException) {
             enabled = false
-            expected
+            fallback(op, flags, a, b)
         }
     }
 

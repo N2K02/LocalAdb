@@ -187,7 +187,7 @@ class NativeShizukuLifecycleTest {
         val kotlin = batch(false)
         val staged = batch(true)
         assertEquals(kotlin.second, staged.second)
-        println("Shizuku lifecycle 100000 synthetic decisions Kotlin ns=${kotlin.first}; shadow-protected ${p.backendLabel} ns=${staged.first}. Not device or battery evidence.")
+        println("Shizuku lifecycle 100000 synthetic decisions Kotlin ns=${kotlin.first}; native-primary ${p.backendLabel} ns=${staged.first}. Not device or battery evidence.")
         requireNativeWhenProvisioned()
     }
 }
