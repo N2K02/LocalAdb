@@ -6,7 +6,8 @@ import time
 
 import ui_tour as ui
 from live_permission import exercise_permissions
-from live_adb_tools import PKG, fail, labels, server, server_pid, shows, until
+from live_adb_tools import (PKG, fail, find_on_home, labels, open_shizuku_details,
+                            server, server_pid, shows, supervisor_verified, until)
 
 def run(command):
     clear = ui.find("Clear command")
@@ -69,26 +70,28 @@ ui.tap(ui.wait_for("Home"))
 # Cold-start/UI-tour may already have started the server in a prior process.
 # Require a genuine observed supervisor start in this process using the
 # app's ordinary verified Restart, not an optimistic existing Binder label.
-expand = ui.wait_for("Expand Shizuku server", 5)
-if expand is not None:
-    ui.tap(expand)
-if not shows("Rust launch supervisor verified")():
-    restart = ui.wait_for("Restart", 15)
-    if restart is None:
+open_shizuku_details()
+if not supervisor_verified():
+    _, restart = find_on_home("Restart")
+    if restart is None or restart.get("text") != "Restart" or restart.get("enabled") != "true":
         fail("ordinary Shizuku Restart control unavailable")
     ui.tap(restart)
+    open_shizuku_details()
     until("verified native supervisor and Binder after real Restart",
-          shows("Rust launch supervisor verified"), 120)
+          supervisor_verified, 120)
 exercise_permissions()
-expand = ui.wait_for("Expand Shizuku server", 5)
-if expand is not None:
-    ui.tap(expand)
+open_shizuku_details()
 # Proof from ordinary minified app UI after authorized service startup, not an
 # isolated JNI load test. Stage 1 deliberately retains the real Next server.
-until("Rust lifecycle policy used inside the real LocalADB controller",
-      shows("Rust lifecycle policy"), 20)
-until("existing bundled server still used", shows("Server engine: bundled Shizuku-Next"), 20)
-until("actual Rust shell supervisor verified a real launch", shows("Rust launch supervisor verified"), 20)
+for proof, label in (
+    ("Rust lifecycle policy used inside the real LocalADB controller", "Rust lifecycle policy"),
+    ("existing bundled server still used", "Server engine: bundled Shizuku-Next"),
+    ("actual Rust shell supervisor verified a real launch", "Rust launch supervisor verified"),
+):
+    _, node = find_on_home(label)
+    if node is None:
+        fail(proof + " is not visible")
+    until(proof, supervisor_verified if label == "Rust launch supervisor verified" else shows(label), 20)
 root = "/data/local/tmp/dev.n2k02.localadb-shizuku"
 exe = root + "/localadb-shizuku-supervisor"
 pid = server_pid()

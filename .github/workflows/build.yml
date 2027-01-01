@@ -152,6 +152,7 @@ jobs:
           N2K02_PACKAGES_TOKEN: ${{ secrets.N2K02_PACKAGES_TOKEN }}
         run: |
           python3 -m unittest discover -s scripts -p 'test_verify_release_shizuku.py'
+          python3 -m unittest discover -s scripts -p 'test_live_adb_tools.py'
           gradle --no-daemon -PshizukuHostNativeDir="$PWD/native/shizuku-lifecycle/target/release" testDebugUnitTest lintDebug || {
             echo "::group::Android lint findings"
             if [ -f app/build/reports/lint-results-debug.txt ]; then
