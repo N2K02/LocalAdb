@@ -40,12 +40,22 @@ class MainActivity : ComponentActivity() {
         AndroidAutoPackageInstaller.onInstallerResult(this, result.resultCode)
     }
 
+    private val installApproval = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (!quitting) AndroidAutoPackageInstaller.onInstallApprovalReturned(this, packageInstaller::launch)
+    }
+
     internal fun installRecommendedApk() {
-        AndroidAutoPackageInstaller.installRecommended(this, packageInstaller::launch)
+        AndroidAutoPackageInstaller.installRecommended(this, packageInstaller::launch, installApproval::launch)
+    }
+
+    internal fun installAssistedApk() {
+        AndroidAutoPackageInstaller.installViaShizuku(this, packageInstaller::launch, installApproval::launch)
     }
 
     internal fun installApkWithSystem() {
-        AndroidAutoPackageInstaller.installWithSystem(this, packageInstaller::launch)
+        AndroidAutoPackageInstaller.installWithSystem(this, packageInstaller::launch, installApproval::launch)
     }
 
     private fun canUseLocalNetwork(): Boolean = AdbNetworkAccess.granted(this)

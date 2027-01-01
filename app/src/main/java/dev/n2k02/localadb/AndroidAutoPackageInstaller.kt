@@ -74,6 +74,11 @@ internal object AndroidAutoPackageInstaller {
     private var verification: Job? = null
     private var expiry: Job? = null
     private var attempt: InstallAttempt? = null
+    private data class PendingApproval(val selected: PackageInfo,
+        val path: AndroidAutoInstallPolicy.Path, val automatic: Boolean)
+    // One-shot in-memory continuation, tied to the selected APK.
+    // No background or unrelated settings change can start an installation.
+    private var awaitingInstallApproval: PendingApproval? = null
 
     private data class InstallAttempt(
         val path: AndroidAutoInstallPolicy.Path,
@@ -177,14 +182,65 @@ internal object AndroidAutoPackageInstaller {
         }
     }
 
-    fun installRecommended(activity: Activity, openInstaller: (Intent) -> Unit) =
-        launch(activity, CarApkInspection.automaticPath(), openInstaller)
+    private fun shellReady(): Boolean {
+        val status = NativeShizukuManager.state.value
+        return status.serviceReady && !status.starting && !status.stopping &&
+            runCatching { Shizuku.pingBinder() && Shizuku.getUid() == Process.SHELL_UID }
+                .getOrDefault(false)
+    }
 
-    fun installViaShizuku(activity: Activity) =
-        launch(activity, AndroidAutoInstallPolicy.Path.SHELL)
+    fun installRecommended(activity: Activity, openInstaller: (Intent) -> Unit,
+                           openApproval: (Intent) -> Unit) =
+        requestInstall(activity, CarApkInspection.automaticPath(shellReady()), true,
+            openInstaller, openApproval)
 
-    fun installWithSystem(activity: Activity, openInstaller: (Intent) -> Unit) =
-        launch(activity, AndroidAutoInstallPolicy.Path.APP, openInstaller)
+    fun installViaShizuku(activity: Activity, openInstaller: (Intent) -> Unit,
+                          openApproval: (Intent) -> Unit) =
+        requestInstall(activity, AndroidAutoInstallPolicy.Path.SHELL, false, openInstaller, openApproval)
+
+    fun installWithSystem(activity: Activity, openInstaller: (Intent) -> Unit,
+                          openApproval: (Intent) -> Unit) =
+        requestInstall(activity, AndroidAutoInstallPolicy.Path.APP, false, openInstaller, openApproval)
+
+    private fun requestInstall(activity: Activity, path: AndroidAutoInstallPolicy.Path,
+                               automatic: Boolean, openInstaller: (Intent) -> Unit,
+                               openApproval: (Intent) -> Unit) {
+        if (state.value.busy || state.value.pending) return
+        val selected = archive ?: return
+        if (CarApkInspection.requiresInstallApproval(path, Build.VERSION.SDK_INT) &&
+            !activity.packageManager.canRequestPackageInstalls()) {
+            awaitingInstallApproval = PendingApproval(selected, path, automatic)
+            state.value = state.value.copy(busy = true, success = false,
+                resultStatus = ResultStatus.IDLE,
+                message = "Allow installation in Android's permission screen. LocalADB will continue automatically.")
+            try {
+                openApproval(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + activity.packageName)))
+            } catch (failure: Exception) {
+                awaitingInstallApproval = null
+                state.value = state.value.copy(busy = false, resultStatus = ResultStatus.FAILED,
+                    message = "Could not open installation permission: " + failure.javaClass.simpleName)
+            }
+            return
+        }
+        launch(activity, path, openInstaller)
+    }
+
+    fun onInstallApprovalReturned(activity: Activity, openInstaller: (Intent) -> Unit) {
+        val pending = awaitingInstallApproval ?: return
+        awaitingInstallApproval = null
+        if (archive !== pending.selected) {
+            state.value = state.value.copy(busy = false)
+            return
+        }
+        state.value = state.value.copy(busy = false)
+        if (!activity.packageManager.canRequestPackageInstalls()) {
+            state.value = state.value.copy(message = "Installation permission was not granted.")
+            return
+        }
+        val path = if (pending.automatic) CarApkInspection.automaticPath(shellReady()) else pending.path
+        launch(activity, path, openInstaller)
+    }
 
     /**
      * Shared safety preflight for the Home Shizuku installer and direct APK flow.
@@ -339,13 +395,10 @@ internal object AndroidAutoPackageInstaller {
                         "Start embedded Shizuku, then retry."
                     }
                 }
-                if ((path == AndroidAutoInstallPolicy.Path.APP || Build.VERSION.SDK_INT <= 34) &&
-                    !activity.packageManager.canRequestPackageInstalls()) {
-                    state.value = state.value.copy(busy = false, resultStatus = ResultStatus.IDLE,
-                        message = "Allow LocalADB to install unknown apps, then retry.")
-                    activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + activity.packageName)))
-                    return@launch
+                // Recheck immediately before dispatch; permissions can change while staging.
+                check(!CarApkInspection.requiresInstallApproval(path, Build.VERSION.SDK_INT) ||
+                    activity.packageManager.canRequestPackageInstalls()) {
+                    "Android installation permission changed. Tap Install again."
                 }
                 val file = AndroidAutoApkProvider.file(activity)
                 val app = activity.applicationContext
@@ -630,6 +683,7 @@ internal object AndroidAutoPackageInstaller {
         verification = scope.launch {
             delay(initialDelay)
             val delays = if (expired) listOf(0L) else listOf(0L, 800L, 1200L, 2000L, 3500L)
+            while (attempt === session) {
             for ((index, wait) in delays.withIndex()) {
                 delay(wait)
                 if (attempt !== session) return@launch
@@ -655,7 +709,8 @@ internal object AndroidAutoPackageInstaller {
                     val deadlineReached = expired || SystemClock.elapsedRealtime() >= session.expiresAt
                     if (resultCode == null && !deadlineReached) {
                         state.value = state.value.copy(message = "Still awaiting Android installer confirmation.")
-                        return@launch
+                        // The next bounded readback runs automatically, without launching again.
+                        break
                     }
                     val (status, message) = when (resultCode) {
                         Activity.RESULT_CANCELED -> ResultStatus.CANCELLED to "Android returned a cancelled result."
@@ -666,7 +721,10 @@ internal object AndroidAutoPackageInstaller {
                     releaseAttempt(app, session)
                     state.value = state.value.copy(busy = false, pending = false,
                         resultStatus = status, message = message)
+                    return@launch
                 }
+            }
+            delay(8_000)
             }
         }
     }
@@ -736,6 +794,7 @@ internal object AndroidAutoPackageInstaller {
     fun shutdown(context: Context) {
         task?.cancel()
         task = null
+        awaitingInstallApproval = null
         clearAttempt(context)
         archive = null
         state.value = State()

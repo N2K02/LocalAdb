@@ -88,7 +88,7 @@ class CompactHomeInstallerUiTest {
         assertTrue(ui.contains("ResultBadgeStyle(\"Installed\""))
         assertTrue(ui.contains("server.serviceReady -> \"Shizuku ready\""))
         assertTrue(ui.contains("FilledTonalButton("))
-        assertTrue(ui.contains("onClick = { activity?.let(AndroidAutoPackageInstaller::installViaShizuku) }"))
+        assertTrue(ui.contains("onClick = { activity?.installAssistedApk() }"))
         assertTrue(ui.contains("Text(\"Shizuku assisted\")"))
         assertTrue(ui.contains("Text(\"Android system installer\")"))
         assertTrue(controller.contains("enum class ResultStatus"))

@@ -36,9 +36,13 @@ internal object CarApkInspection {
         val sdkSupported: Boolean get() = minSdk == null || minSdk <= Build.VERSION.SDK_INT
     }
 
-    // Pure policy: use an ordinary Android-confirmed installation by default.
-    // Explicitly selected assisted mode remains available as an advanced option.
-    fun automaticPath(): AndroidAutoInstallPolicy.Path = AndroidAutoInstallPolicy.Path.APP
+    /** Prefer the already authorized Shizuku service; otherwise use Android's
+     * ordinary confirmation flow. Never choose the silent direct installer here. */
+    fun automaticPath(shellReady: Boolean): AndroidAutoInstallPolicy.Path =
+        if (shellReady) AndroidAutoInstallPolicy.Path.SHELL else AndroidAutoInstallPolicy.Path.APP
+
+    fun requiresInstallApproval(path: AndroidAutoInstallPolicy.Path, sdk: Int): Boolean =
+        path == AndroidAutoInstallPolicy.Path.APP || sdk <= 34
 
     fun declarationSummary(present: Boolean, parsed: Boolean): Declaration = when {
         !present -> Declaration.ABSENT

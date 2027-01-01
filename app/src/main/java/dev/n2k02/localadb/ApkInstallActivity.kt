@@ -667,6 +667,7 @@ class ApkInstallActivity : ComponentActivity() {
                 ApkInstallUiState.Phase.READY, ApkInstallUiState.Phase.PERMISSION)) return
         if (!packageManager.canRequestPackageInstalls()) {
             model.permissionRequired()
+            requestUnknownSources()
             return
         }
         try {

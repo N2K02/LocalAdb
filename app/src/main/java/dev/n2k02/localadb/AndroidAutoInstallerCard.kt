@@ -102,13 +102,8 @@ internal fun AndroidAutoInstallerCard() {
             }
             InstallerResultSummary(state)
             if (state.pending && !state.busy) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { AndroidAutoPackageInstaller.checkPendingInstall(context) }) {
-                        Text("Check result")
-                    }
-                    TextButton(onClick = { AndroidAutoPackageInstaller.cancelPendingInstall(context) }) {
-                        Text("Stop waiting")
-                    }
+                TextButton(onClick = { AndroidAutoPackageInstaller.cancelPendingInstall(context) }) {
+                    Text("Stop waiting")
                 }
             }
 
@@ -136,7 +131,9 @@ internal fun AndroidAutoInstallerCard() {
                     Spacer(Modifier.width(5.dp))
                     Text("Install")
                 }
-                Text("Uses Android's confirmation screen. APK and signature stay unchanged.",
+                Text(if (server.serviceReady && !server.starting && !server.stopping)
+                    "Automatically uses Shizuku-assisted installation. Confirm the Android prompt."
+                    else "Automatically uses Android's installer when Shizuku is unavailable.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = { showMethods = !showMethods },
@@ -147,14 +144,14 @@ internal fun AndroidAutoInstallerCard() {
                 FilledTonalButton(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = actions.shizukuEnabled,
-                    onClick = { activity?.let(AndroidAutoPackageInstaller::installViaShizuku) }
+                    onClick = { activity?.installAssistedApk() }
                 ) {
                     Icon(Icons.Rounded.InstallMobile, contentDescription = null,
                         modifier = Modifier.size(19.dp))
                     Spacer(Modifier.width(5.dp))
                     Text("Shizuku assisted")
                 }
-                Text("Alternative assisted installation. Android Auto compatibility is not guaranteed.",
+                Text("Assisted installation uses Android's confirmation screen. Launcher compatibility is not guaranteed.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(
@@ -194,7 +191,7 @@ internal fun AndroidAutoInstallerCard() {
                 ) { Text("Android system installer") }
                 }
             }
-            if (hostVersion != null) {
+            if (hostVersion != null && (showDetails || state.success)) {
                 TextButton(onClick = {
                     activity?.let { CarApkInspection.openSettings(it) }
                 }, enabled = activity != null && !state.busy && !state.pending,

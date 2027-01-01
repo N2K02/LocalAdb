@@ -139,7 +139,7 @@ class AndroidAutoInstallPolicyTest {
 
     @Test fun aaInstallerKeepsSystemAndDirectOptionsWithoutComparisonUi() {
         val card = java.io.File("src/main/java/dev/n2k02/localadb/AndroidAutoInstallerCard.kt").readText()
-        assertTrue(card.contains("AndroidAutoPackageInstaller::installViaShizuku)"))
+        assertTrue(card.contains("activity?.installAssistedApk()"))
         assertTrue(card.contains("AndroidAutoPackageInstaller::installDirectFromHome)"))
         assertTrue(card.contains("installApkWithSystem()"))
         assertFalse(card.contains("Compare AABrowser / AAYouTube"))
