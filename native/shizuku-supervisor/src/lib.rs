@@ -561,9 +561,12 @@ fn open_log(path: &Path, owner: u32) -> Result<File> {
     // repair executable payloads, foreign files, special bits or links.
     file.set_permissions(fs::Permissions::from_mode(0o600))?;
     let repaired = file.metadata()?;
-    if !repaired.is_file() || repaired.uid() != owner || repaired.nlink() != 1
+    if !repaired.is_file()
+        || repaired.uid() != owner
+        || repaired.nlink() != 1
         || repaired.mode() & 0o7777 != 0o600
-        || repaired.dev() != m.dev() || repaired.ino() != m.ino()
+        || repaired.dev() != m.dev()
+        || repaired.ino() != m.ino()
         || Identity::read(&repaired) != Identity::read(&fs::symlink_metadata(path)?)
     {
         return Err(Failure::Ownership);
@@ -589,13 +592,34 @@ pub fn supervise_existing_starter(generation: &str) -> Result<()> {
     let abi = libs.join(p.short);
     ownership_at(validate_dir(&libs, SHELL_UID, None), "ownership:lib")?;
     ownership_at(validate_dir(&abi, SHELL_UID, None), "ownership:abi")?;
-    let base = ownership_at(CheckedFile::open(&dir.join("base.apk"), SHELL_UID, 0o400, MAX_APK_BYTES), "ownership:base")?;
-    let starter = ownership_at(CheckedFile::open(&dir.join("libshizuku.so"), SHELL_UID, 0o700, MAX_JNI_BYTES), "ownership:starter")?;
-    let rish = ownership_at(CheckedFile::open(&abi.join("librish.so"), SHELL_UID, 0o644, MAX_JNI_BYTES), "ownership:rish")?;
-    ownership_at(verify_hash(&base, BASE_SHA, &guards, generation), "ownership:base_hash")?;
-    ownership_at(verify_hash(&rish, p.rish, &guards, generation), "ownership:rish_hash")?;
-    ownership_at(verify_hash(&starter, p.starter, &guards, generation), "ownership:starter_hash")?;
-    let log = ownership_at(open_log(&dir.join("server.log"), SHELL_UID), "ownership:server_log")?;
+    let base = ownership_at(
+        CheckedFile::open(&dir.join("base.apk"), SHELL_UID, 0o400, MAX_APK_BYTES),
+        "ownership:base",
+    )?;
+    let starter = ownership_at(
+        CheckedFile::open(&dir.join("libshizuku.so"), SHELL_UID, 0o700, MAX_JNI_BYTES),
+        "ownership:starter",
+    )?;
+    let rish = ownership_at(
+        CheckedFile::open(&abi.join("librish.so"), SHELL_UID, 0o644, MAX_JNI_BYTES),
+        "ownership:rish",
+    )?;
+    ownership_at(
+        verify_hash(&base, BASE_SHA, &guards, generation),
+        "ownership:base_hash",
+    )?;
+    ownership_at(
+        verify_hash(&rish, p.rish, &guards, generation),
+        "ownership:rish_hash",
+    )?;
+    ownership_at(
+        verify_hash(&starter, p.starter, &guards, generation),
+        "ownership:starter_hash",
+    )?;
+    let log = ownership_at(
+        open_log(&dir.join("server.log"), SHELL_UID),
+        "ownership:server_log",
+    )?;
     ownership_at(base.unchanged(), "ownership:base")?;
     ownership_at(starter.unchanged(), "ownership:starter")?;
     ownership_at(rish.unchanged(), "ownership:rish")?;
@@ -608,7 +632,10 @@ pub fn supervise_existing_starter(generation: &str) -> Result<()> {
     // A durable before-spawn marker is conservative: even a failed spawn may
     // be reported as potentially detached. Cancellation ack NEVER implies
     // this existing Next server has stopped; the managed Binder/PID check does.
-    ownership_at(guards.write("supervisor.spawned", generation), "ownership:generation")?;
+    ownership_at(
+        guards.write("supervisor.spawned", generation),
+        "ownership:generation",
+    )?;
     if guards.check(generation)? {
         return Err(Failure::Cancelled);
     }
@@ -870,11 +897,18 @@ mod tests {
 
     #[test]
     fn ownership_diagnostics_preserve_other_failure_types() {
-        assert_eq!(ownership_at::<()>(Err(Failure::Ownership), "ownership:server_log"),
-            Err(Failure::OwnershipAt("ownership:server_log")));
-        assert_eq!(ownership_at::<()>(Err(Failure::Integrity), "ownership:base"),
-            Err(Failure::Integrity));
-        assert_eq!(Failure::OwnershipAt("ownership:starter").label(), "ownership:starter");
+        assert_eq!(
+            ownership_at::<()>(Err(Failure::Ownership), "ownership:server_log"),
+            Err(Failure::OwnershipAt("ownership:server_log"))
+        );
+        assert_eq!(
+            ownership_at::<()>(Err(Failure::Integrity), "ownership:base"),
+            Err(Failure::Integrity)
+        );
+        assert_eq!(
+            Failure::OwnershipAt("ownership:starter").label(),
+            "ownership:starter"
+        );
     }
 
     #[test]
