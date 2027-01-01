@@ -78,6 +78,17 @@ internal object AndroidAutoInstallPolicy {
     ): Boolean = installedVersion == targetVersion &&
         (reportedSuccess || updatedAt > previousUpdate)
 
+    /** Installation success requires a fresh matching version and actual APK signers.
+     * A callback alone is not proof that the selected APK replaced an old copy. */
+    fun verifiedNewInstall(
+        installedVersion: Long?, targetVersion: Long, updatedAt: Long, previousUpdate: Long,
+        expectedSigners: Set<String>, installedSigners: Set<String>,
+    ): Boolean = isSelectedInstall(installedVersion, targetVersion, updatedAt, previousUpdate,
+        reportedSuccess = false) && sameSigners(expectedSigners, installedSigners)
+
+    fun sameSigners(expected: Set<String>, actual: Set<String>): Boolean =
+        expected.isNotEmpty() && expected == actual
+
     /** The helper must also verify the component against Android's system installer resolver. */
     fun shellLaunchArgs(component: String, uri: String): List<String> {
         require(component.matches(Regex("[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+")))

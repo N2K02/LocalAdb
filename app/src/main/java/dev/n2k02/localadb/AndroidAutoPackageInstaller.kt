@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.Parcel
 import android.os.Process
+import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import kotlinx.coroutines.CancellationException
@@ -58,6 +59,8 @@ internal object AndroidAutoPackageInstaller {
         val installingPackage: String? = null,
         val requestedInstaller: String? = null,
         val attributionStatus: String = "",
+        val priorSource: String = "",
+        val packageSource: String? = null,
         val installMethod: String? = null,
         val installerComponent: String? = null,
         val details: String = "",
@@ -78,6 +81,8 @@ internal object AndroidAutoPackageInstaller {
         val previousUpdate: Long,
         val id: String,
         val verifiedInstallerPackages: Set<String>,
+        val signers: Set<String>,
+        val expiresAt: Long,
     )
 
     @Suppress("DEPRECATION")
@@ -88,11 +93,24 @@ internal object AndroidAutoPackageInstaller {
     private fun packageInfo(context: Context, name: String): PackageInfo? = try {
         @Suppress("DEPRECATION")
         context.packageManager.getPackageInfo(
-            name, if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else 0
+            name, signingFlags()
         )
     } catch (_: PackageManager.NameNotFoundException) {
         null
     }
+
+    @Suppress("DEPRECATION")
+    private fun signingFlags(): Int = if (Build.VERSION.SDK_INT >= 28)
+        PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+
+    @Suppress("DEPRECATION")
+    private fun signers(info: PackageInfo?): Set<String> =
+        (if (Build.VERSION.SDK_INT >= 28) info?.signingInfo?.apkContentsSigners
+            else info?.signatures).orEmpty().map { it.toCharsString() }.toSet()
+
+    private fun previousSource(context: Context, name: String): String =
+        if (packageInfo(context, name) == null) "Not installed"
+        else DirectInstallAttribution.observedSource(DirectInstallAttribution.readBack(context, name))
 
     fun select(context: Context, uri: Uri) {
         if (state.value.pending || state.value.busy) return
@@ -130,14 +148,16 @@ internal object AndroidAutoPackageInstaller {
                         temp.delete()
                     }
                 }
-                val parsed = app.packageManager.getPackageArchiveInfo(file.absolutePath,
-                    if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else 0)
-                    ?: error("Invalid APK (split APK bundles are not supported)")
+                val parsed = withContext(Dispatchers.IO) {
+                    app.packageManager.getPackageArchiveInfo(file.absolutePath, signingFlags())
+                        ?: error("Invalid APK (split APK bundles are not supported)")
+                }
                 check(parsed.packageName.matches(Regex("[A-Za-z0-9_.]+"))) {
                     "Invalid package name"
                 }
+                val prior = withContext(Dispatchers.IO) { previousSource(app, parsed.packageName) }
                 archive = parsed
-                state.value = State(packageName = parsed.packageName,
+                state.value = State(packageName = parsed.packageName, priorSource = prior,
                     version = parsed.versionName.orEmpty(), sizeBytes = length,
                     message = "APK selected. Choose an installation method.",
                     details = "")
@@ -163,16 +183,16 @@ internal object AndroidAutoPackageInstaller {
      * Reject known incompatible updates before a privileged shell install.
      * Android's package manager remains the final signature authority.
      */
-    internal fun validateInstallCompatibility(context: Context, apk: java.io.File) {
+    internal fun validateInstallCompatibility(context: Context, apk: java.io.File): PackageInfo {
         check(apk.isFile && apk.length() in 1..ApkInstallPolicy.MAX_APK_BYTES) {
             "Selected APK is missing or exceeds the size limit"
         }
         @Suppress("DEPRECATION")
         val parsed = context.packageManager.getPackageArchiveInfo(
             apk.absolutePath,
-            if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else 0
+            signingFlags()
         ) ?: error("Invalid APK archive")
-        val old = packageInfo(context, parsed.packageName) ?: return
+        val old = packageInfo(context, parsed.packageName) ?: return parsed
         @Suppress("DEPRECATION")
         val oldCode = if (Build.VERSION.SDK_INT >= 28) old.longVersionCode
             else old.versionCode.toLong()
@@ -185,6 +205,7 @@ internal object AndroidAutoPackageInstaller {
         check(compatibleSigner(parsed, old)) {
             "Installed app uses a different signing certificate; no changes were made."
         }
+        return parsed
     }
 
     /**
@@ -224,17 +245,20 @@ internal object AndroidAutoPackageInstaller {
                     validateInstallCompatibility(app, file)
                     DirectInstallAttribution.requestedInstaller(app)
                 }
-                val old = packageInfo(app, selected.packageName)
+                val old = withContext(Dispatchers.IO) { packageInfo(app, selected.packageName) }
                 val oldUpdate = old?.lastUpdateTime ?: 0L
+                val prior = withContext(Dispatchers.IO) { previousSource(app, selected.packageName) }
+                state.value = state.value.copy(priorSource = prior, packageSource = null)
                 appLog.append("Home APK installer: direct session started for " + selected.packageName +
                     "; Play installer-of-record requested=" + (requestedInstaller != null))
                 val result = withContext(Dispatchers.IO) { installDirect(app, file) }
                 check(result == "Success") { "Package manager: $result" }
-                val current = packageInfo(app, selected.packageName)
-                val changed = AndroidAutoInstallPolicy.isSelectedInstall(
+                val (current, source) = withContext(Dispatchers.IO) {
+                    packageInfo(app, selected.packageName) to DirectInstallAttribution.readBack(app, selected.packageName)
+                }
+                val changed = AndroidAutoInstallPolicy.verifiedNewInstall(
                     versionCode(current), requireNotNull(versionCode(selected)),
-                    current?.lastUpdateTime ?: 0L, oldUpdate, reportedSuccess = true)
-                val source = DirectInstallAttribution.readBack(app, selected.packageName)
+                    current?.lastUpdateTime ?: 0L, oldUpdate, signers(selected), signers(current))
                 val verdict = DirectInstallAttribution.verdict(requestedInstaller, source)
                 state.value = state.value.copy(
                     busy = false, pending = false, success = changed,
@@ -243,6 +267,7 @@ internal object AndroidAutoPackageInstaller {
                     initiatingPackage = source.initiating,
                     installingPackage = source.installing,
                     attributionStatus = verdict,
+                    packageSource = DirectInstallAttribution.sourceCategory(source.packageSource),
                     message = if (changed) "Installed using Shizuku shell. $verdict"
                         else "Package manager reported success; installed version could not be verified. $verdict",
                     details = DirectInstallAttribution.sourceDetails(requestedInstaller, source)
@@ -292,7 +317,7 @@ internal object AndroidAutoPackageInstaller {
                 state.value = state.value.copy(
                     busy = true, success = false, resultStatus = ResultStatus.INSTALLING,
                     initiatingPackage = null, installingPackage = null,
-                    requestedInstaller = null, attributionStatus = "",
+                    requestedInstaller = null, attributionStatus = "", packageSource = null,
                     installMethod = path.name, installerComponent = null,
                     message = "Checking APK and installed version…", details = "",
                 )
@@ -311,12 +336,19 @@ internal object AndroidAutoPackageInstaller {
                     return@launch
                 }
                 val file = AndroidAutoApkProvider.file(activity)
-                withContext(Dispatchers.IO) {
-                    validateInstallCompatibility(activity, file)
+                val app = activity.applicationContext
+                val (previous, prior) = withContext(Dispatchers.IO) {
                     AndroidAutoApkProvider.cleanupExpired(activity, activeSession = attempt?.id)
                     file.copyTo(snapshot)
+                    // Validate the actual immutable session file that will be served.
+                    val actual = validateInstallCompatibility(activity, snapshot)
+                    check(actual.packageName == staged.packageName &&
+                        versionCode(actual) == versionCode(staged) &&
+                        AndroidAutoInstallPolicy.sameSigners(signers(staged), signers(actual))) {
+                        "Selected APK identity changed. Choose the file again."
+                    }
+                    packageInfo(app, staged.packageName) to previousSource(app, staged.packageName)
                 }
-                val previous = packageInfo(activity, staged.packageName)
                 val uri = AndroidAutoApkProvider.uri(activity, sessionId)
                 val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
                     setDataAndType(uri, AndroidAutoInstallPolicy.APK_MIME_TYPE)
@@ -326,10 +358,11 @@ internal object AndroidAutoPackageInstaller {
                 val handlers = findSystemInstallers(activity, intent)
                 check(handlers.isNotEmpty()) { "No verified Android package installer found" }
                 val session = InstallAttempt(path, staged.packageName, requireNotNull(versionCode(staged)),
-                    previous?.lastUpdateTime ?: 0, sessionId, handlers.map { it.packageName }.toSet())
+                    previous?.lastUpdateTime ?: 0, sessionId, handlers.map { it.packageName }.toSet(),
+                    signers(staged), SystemClock.elapsedRealtime() + AndroidAutoApkProvider.SESSION_LIFETIME_MS)
                 attempt = session
                 pausedDuringInstall = false
-                state.value = state.value.copy(pending = true,
+                state.value = state.value.copy(pending = true, priorSource = prior,
                     requestedInstaller = if (path == AndroidAutoInstallPolicy.Path.SHELL)
                         AndroidAutoInstallPolicy.VENDING else null)
                 if (path == AndroidAutoInstallPolicy.Path.SHELL) {
@@ -344,11 +377,12 @@ internal object AndroidAutoPackageInstaller {
                     else -> "Confirm the Android package installer prompt…"
                 }
                 state.value = state.value.copy(busy = false, message = message, details = result.detail)
+                // Both launch paths are bounded, including a lost ActivityResult callback.
+                expiry = scope.launch {
+                    delay((session.expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                    if (attempt === session) verifyAfterLaunch(app, session, null, expired = true)
+                }
                 if (path == AndroidAutoInstallPolicy.Path.SHELL) {
-                    expiry = scope.launch {
-                        delay(AndroidAutoApkProvider.SESSION_LIFETIME_MS)
-                        if (attempt === session) verifyAfterLaunch(activity.applicationContext, session, null, expired = true)
-                    }
                     if (!pausedDuringInstall && verification?.isActive != true) {
                         verifyAfterLaunch(activity, session, resultCode = null, initialDelay = 10_000)
                     }
@@ -563,13 +597,13 @@ internal object AndroidAutoPackageInstaller {
 
     fun checkPendingInstall(context: Context) {
         val session = attempt ?: return
-        if (session.path == AndroidAutoInstallPolicy.Path.SHELL && !state.value.busy) {
+        if (!state.value.busy) {
             verifyAfterLaunch(context, session, resultCode = null)
         }
     }
 
     fun cancelPendingInstall(context: Context) {
-        if (attempt?.path != AndroidAutoInstallPolicy.Path.SHELL || state.value.busy) return
+        if (attempt == null || state.value.busy) return
         clearAttempt(context)
         state.value = state.value.copy(pending = false, resultStatus = ResultStatus.CANCELLED,
             message = "LocalADB stopped waiting and released the staged APK.")
@@ -587,14 +621,18 @@ internal object AndroidAutoPackageInstaller {
             for ((index, wait) in delays.withIndex()) {
                 delay(wait)
                 if (attempt !== session) return@launch
-                val now = packageInfo(app, session.packageName)
-                val installed = AndroidAutoInstallPolicy.isSelectedInstall(
+                val now = withContext(Dispatchers.IO) { packageInfo(app, session.packageName) }
+                if (attempt !== session) return@launch
+                val installed = AndroidAutoInstallPolicy.verifiedNewInstall(
                     versionCode(now), session.version, now?.lastUpdateTime ?: 0, session.previousUpdate,
-                    resultCode == Activity.RESULT_OK,
+                    session.signers, signers(now),
                 )
                 val lastCheck = index == delays.lastIndex
                 if (installed) {
-                    val source = DirectInstallAttribution.readBack(app, session.packageName)
+                    val source = withContext(Dispatchers.IO) {
+                        DirectInstallAttribution.readBack(app, session.packageName)
+                    }
+                    if (attempt !== session) return@launch
                     val sourceComplete = source.available && source.installing != null &&
                         (Build.VERSION.SDK_INT < 30 || source.initiating != null)
                     if (sourceComplete || lastCheck) {
@@ -602,14 +640,15 @@ internal object AndroidAutoPackageInstaller {
                         return@launch
                     }
                 } else if (lastCheck) {
-                    if (resultCode == null && !expired) {
+                    val deadlineReached = expired || SystemClock.elapsedRealtime() >= session.expiresAt
+                    if (resultCode == null && !deadlineReached) {
                         state.value = state.value.copy(message = "Still awaiting Android installer confirmation.")
                         return@launch
                     }
                     val (status, message) = when (resultCode) {
                         Activity.RESULT_CANCELED -> ResultStatus.CANCELLED to "Android returned a cancelled result."
                         Activity.RESULT_FIRST_USER -> ResultStatus.FAILED to "Android reported that the installation failed."
-                        else -> ResultStatus.NOT_VERIFIED to if (expired) "Installer session expired. You can retry."
+                        else -> ResultStatus.NOT_VERIFIED to if (deadlineReached) "Installer session expired. You can retry."
                             else "No new installation of the selected APK could be verified."
                     }
                     releaseAttempt(app, session)
@@ -639,6 +678,7 @@ internal object AndroidAutoPackageInstaller {
             busy = false, pending = false, success = true, resultStatus = ResultStatus.INSTALLED,
             initiatingPackage = source.initiating, installingPackage = source.installing,
             message = message, details = detail, attributionStatus = attribution,
+            packageSource = DirectInstallAttribution.sourceCategory(source.packageSource),
         )
         appLog.append("AA install ${session.path.name}: initiator=${source.initiating}, installer=${source.installing}")
     }

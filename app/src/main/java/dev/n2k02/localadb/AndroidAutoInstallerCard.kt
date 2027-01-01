@@ -78,7 +78,7 @@ internal fun AndroidAutoInstallerCard() {
                 )
             }
             InstallerResultSummary(state)
-            if (state.pending && !state.busy && state.installMethod == "SHELL") {
+            if (state.pending && !state.busy) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { AndroidAutoPackageInstaller.checkPendingInstall(context) }) {
                         Text("Check result")
@@ -279,11 +279,20 @@ private fun AndroidAutoInstallerDetails(state: AndroidAutoPackageInstaller.State
                 Text(state.attributionStatus, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (state.priorSource.isNotBlank()) {
+                Text("Before installation", style = MaterialTheme.typography.labelLarge)
+                SelectionContainer {
+                    Text(state.priorSource, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             state.installerComponent?.let { InstallerDetailRow("Installer activity", it) }
             if (state.installMethod != null) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text("Installation readback", style = MaterialTheme.typography.labelLarge)
                 InstallerDetailRow("Initiator", state.initiatingPackage ?: "Not recorded")
                 InstallerDetailRow("Installer", state.installingPackage ?: "Not recorded")
+                state.packageSource?.let { InstallerDetailRow("Package source", it) }
                 state.requestedInstaller?.let { InstallerDetailRow("Requested installer", it) }
             }
             if (state.details.isNotBlank()) {
