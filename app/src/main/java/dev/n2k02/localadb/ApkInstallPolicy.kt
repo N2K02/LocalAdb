@@ -16,12 +16,6 @@ internal object ApkInstallPolicy {
 
     fun canReselect(error: Boolean, abandoned: Boolean): Boolean = error && !abandoned
 
-    /** Only exact MediaStore Downloads rows; no guessing paths or latest files. */
-    fun isDownloadUri(scheme: String?, authority: String?, parts: List<String>, extra: Boolean): Boolean =
-        !extra && scheme == "content" && authority == "media" && parts.size == 3 &&
-            (parts[0] == "external" || parts[0] == "external_primary" || parts[0].matches(Regex("[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"))) &&
-            parts[1] == "downloads" && parts[2].toLongOrNull()?.let { it > 0 && it.toString() == parts[2] } == true
-
     /** Never expose provider URIs or raw provider exception text in the popup. */
     fun stagingError(denied: Boolean, unavailable: Boolean, detail: String?): String = when {
         denied -> "Android did not grant LocalADB access to this APK. Choose the same file from Downloads using Files."

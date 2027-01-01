@@ -84,23 +84,6 @@ class ApkInstallActivity : ComponentActivity() {
     private lateinit var model: ApkInstallViewModel
     private val closing = mutableStateOf(false)
     private var pickerPending by mutableStateOf(false)
-    private var storagePending by mutableStateOf(false)
-    private val storagePermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        storagePending = false
-        if (!closing.value && ApkDownloadAccess.granted()) model.retryDownload()
-    }
-
-    private fun requestDownloadAccess() {
-        if (storagePending || closing.value || !ApkDownloadAccess.supported()) return
-        if (ApkDownloadAccess.granted()) { model.retryDownload(); return }
-        storagePending = true
-        try {
-            storagePermission.launch(ApkDownloadAccess.settingsIntent(this))
-        } catch (_: Exception) {
-            storagePending = false
-            model.pickerUnavailable()
-        }
-    }
     private val apkPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         pickerPending = false
         if (uri != null && !closing.value) model.selectAgain(uri)
@@ -121,7 +104,6 @@ class ApkInstallActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("apk_picker_pending", pickerPending)
-        outState.putBoolean("apk_storage_pending", storagePending)
         super.onSaveInstanceState(outState)
     }
 
@@ -206,7 +188,6 @@ class ApkInstallActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         model = ViewModelProvider(this)[ApkInstallViewModel::class.java]
         pickerPending = savedInstanceState?.getBoolean("apk_picker_pending") == true
-        storagePending = savedInstanceState?.getBoolean("apk_storage_pending") == true
         val uri = when (intent?.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> {
@@ -223,7 +204,7 @@ class ApkInstallActivity : ComponentActivity() {
         }
         // On process recreation while Files is open, do not race the original
         // inaccessible URI against the new user-selected result.
-        model.start(if (pickerPending) null else uri, deferDownload = storagePending)
+        model.start(if (pickerPending) null else uri)
         setContent {
             N2K02Theme {
                 val state by model.state.collectAsState()
@@ -617,13 +598,7 @@ class ApkInstallActivity : ComponentActivity() {
                             }
                         }
                         ApkInstallUiState.Phase.ERROR -> {
-                            if (state.downloadAccessRequired && ApkDownloadAccess.supported()) {
-                                Button(onClick = ::requestDownloadAccess, enabled = !closing.value && !pickerPending && !storagePending,
-                                    modifier = Modifier.fillMaxWidth()) {
-                                    Text(if (ApkDownloadAccess.granted()) "Retry downloaded APK" else "Allow all files access")
-                                }
-                            }
-                            FilledTonalButton(onClick = ::chooseApkAgain, enabled = !closing.value && !pickerPending && !storagePending,
+                            FilledTonalButton(onClick = ::chooseApkAgain, enabled = !closing.value && !pickerPending,
                                 modifier = Modifier.fillMaxWidth()) {
                                 Text("Choose APK from Files")
                             }

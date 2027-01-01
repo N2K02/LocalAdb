@@ -13,26 +13,27 @@ class ApkInstallContractTest {
         assertTrue(activity.contains("ActivityResultContracts.OpenDocument()"))
         assertTrue(activity.contains("Choose APK from Files"))
         assertTrue(activity.contains("model.selectAgain(uri)"))
-        assertTrue(activity.contains("model.start(if (pickerPending) null else uri, deferDownload = storagePending)"))
+        assertTrue(activity.contains("model.start(if (pickerPending) null else uri)"))
         assertTrue(model.contains("ApkInstallPolicy.canReselect(state.value.phase == ApkInstallUiState.Phase.ERROR, pendingCleanup)"))
         assertTrue(model.contains("failure is SecurityException"))
         assertTrue(model.contains("app.contentResolver.openInputStream(input)"))
         assertFalse(activity.contains("MANAGE_EXTERNAL_STORAGE"))
     }
 
-    @Test fun allFilesAccessIsOptionalAndRetriesOnlyTheOriginalDownload() {
+    @Test fun apkImportUsesPrivateStorageWithoutBroadStoragePermissions() {
         val manifest = File("src/main/AndroidManifest.xml").readText()
+        val provider = File("src/main/java/dev/n2k02/localadb/ApkInstallProvider.kt").readText()
         val activity = File("src/main/java/dev/n2k02/localadb/ApkInstallActivity.kt").readText()
         val model = File("src/main/java/dev/n2k02/localadb/ApkInstallViewModel.kt").readText()
-        val access = File("src/main/java/dev/n2k02/localadb/ApkDownloadAccess.kt").readText()
-        assertTrue(manifest.contains("android.permission.MANAGE_EXTERNAL_STORAGE"))
-        assertTrue(access.contains("Environment.isExternalStorageManager()"))
-        assertTrue(access.contains("Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION"))
-        assertTrue(activity.contains("if (!closing.value && ApkDownloadAccess.granted()) model.retryDownload()"))
-        assertTrue(model.contains("val uri = originalDownload ?: return"))
-        assertTrue(model.contains("!state.value.downloadAccessRequired || !ApkDownloadAccess.granted()"))
-        assertTrue(model.contains("stage(uri)"))
-        assertFalse(model.substringAfter("fun retryDownload()").substringBefore("fun selectAgain(").contains("installWithAdb()"))
+        for (permission in listOf("MANAGE_EXTERNAL_STORAGE", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE")) {
+            assertFalse(manifest.contains("android.permission." + permission))
+        }
+        assertTrue(provider.contains("File(context.cacheDir, \"apk_install\")"))
+        assertTrue(model.contains("ApkInstallProvider.file(app, session)"))
+        assertTrue(model.contains("app.contentResolver.openInputStream(input)"))
+        assertTrue(activity.contains("Intent.FLAG_GRANT_READ_URI_PERMISSION"))
+        assertFalse(model.contains("getExternalStorage"))
+        assertFalse(activity.contains("ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION"))
     }
 
     @Test fun exportedHandlerFiltersOnlyApkMimeAndContentUris() {

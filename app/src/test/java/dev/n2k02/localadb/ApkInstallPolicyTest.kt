@@ -5,18 +5,6 @@ import org.junit.Test
 import java.util.UUID
 
 class ApkInstallPolicyTest {
-    @Test fun onlyExactMediaStoreDownloadRowsQualifyForAutomaticRetry() {
-        fun accepts(parts: List<String>, authority: String = "media", extra: Boolean = false) =
-            ApkInstallPolicy.isDownloadUri("content", authority, parts, extra)
-        org.junit.Assert.assertTrue(accepts(listOf("external", "downloads", "40646")))
-        org.junit.Assert.assertTrue(accepts(listOf("external_primary", "downloads", "1")))
-        org.junit.Assert.assertFalse(accepts(listOf("external", "file", "40646")))
-        org.junit.Assert.assertFalse(accepts(listOf("external", "downloads", "0")))
-        org.junit.Assert.assertFalse(accepts(listOf("external", "downloads", "40646", "other")))
-        org.junit.Assert.assertFalse(accepts(listOf("external", "downloads", "40646"), "other"))
-        org.junit.Assert.assertFalse(accepts(listOf("external", "downloads", "40646"), extra = true))
-    }
-
     @Test fun deniedOrExpiredUriCanBeReselectedWithoutExposingProviderDetails() {
         val secret = "content://media/external/downloads/40646"
         val denied = ApkInstallPolicy.stagingError(true, false, secret)

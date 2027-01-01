@@ -240,21 +240,7 @@ private fun HomePage(modifier: Modifier) {
     val connection by AdbEngine.status.collectAsStateWithLifecycle()
     val shizuku by NativeShizukuManager.state.collectAsStateWithLifecycle()
     val helperTest by LocalHelperDiagnostics.state.collectAsStateWithLifecycle()
-    val bootstrapPermissions by AdbPermissionBootstrap.state.collectAsStateWithLifecycle()
-    var downloadAccess by remember { mutableStateOf(ApkDownloadAccess.granted()) }
-    val permissions = DashboardPresentation.withDownloadAccess(bootstrapPermissions, ApkDownloadAccess.supported(), downloadAccess)
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) downloadAccess = ApkDownloadAccess.granted()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    val storageLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-    ) { downloadAccess = ApkDownloadAccess.granted() }
-    var storageSettingsError by remember { mutableStateOf(false) }
+    val permissions by AdbPermissionBootstrap.state.collectAsStateWithLifecycle()
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     var shizukuExpanded by rememberSaveable { mutableStateOf(true) }
     var shizukuDetailsExpanded by rememberSaveable { mutableStateOf(false) }
@@ -648,29 +634,6 @@ private fun HomePage(modifier: Modifier) {
                                 style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                }
-                if (ApkDownloadAccess.supported()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Folder, contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.weight(1f)) {
-                            Text("All files access", style = MaterialTheme.typography.titleSmall)
-                            Text(if (downloadAccess) "Granted · downloaded APKs" else "Optional · automatic APK import",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        ModernStatusChip(if (downloadAccess) "Granted" else "Not granted",
-                            if (downloadAccess) DashboardTone.GOOD else DashboardTone.WARN, compact = true)
-                    }
-                    FilledTonalButton(onClick = {
-                        storageSettingsError = runCatching { storageLauncher.launch(ApkDownloadAccess.settingsIntent(context)) }.isFailure
-                    }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (downloadAccess) "Manage file access" else "Allow all files access")
-                    }
-                    if (storageSettingsError) Text("Open Android Settings → Special app access → All files access.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             }
         }
