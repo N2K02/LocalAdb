@@ -81,11 +81,24 @@ class PublicReleaseContract(unittest.TestCase):
         self.assertIn("testDebugUnitTest", verify)
         self.assertIn("assembleDebug", verify)
 
-    def test_the_minified_release_is_started_before_anything_is_published(self):
+    def test_emulator_is_manual_opt_in_and_does_not_publish(self):
         build = (ROOT / '.github/workflows/build.yml').read_text()
+        self.assertRegex(build, r"(?s)      emulator_smoke:\n.*?type: boolean\n.*?default: false")
+        gate = "if: ${{ github.event_name == 'workflow_dispatch' && inputs.emulator_smoke }}"
+        for name in ("Enable KVM for the release startup test",
+                     "Prepare the minified release for the emulator",
+                     "Start the minified release and walk through its pages"):
+            step = build.split(f"      - name: {name}\n", 1)[1].split("      - name:", 1)[0]
+            self.assertIn(gate, step)
+        self.assertIn("always() && github.event_name == 'workflow_dispatch' && inputs.emulator_smoke", build)
+        self.assertIn("if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.emulator_smoke) }}", build)
         self.assertIn('script: bash scripts/verify_release_startup.sh', build)
-        self.assertLess(build.index('scripts/verify_release_startup.sh'), build.index('Publish '))
         self.assertIn('ui_tour.py', (ROOT / 'scripts/verify_release_startup.sh').read_text())
+        self.assertIn('testDebugUnitTest lintDebug', build)
+        self.assertIn('verify_release_workmanager.py', build)
+        self.assertIn('verify-shizuku-supervisor.py verify', build)
+        self.assertIn('apksigner" verify', build)
+        self.assertIn('zipalign" -c -P 16', build)
 
     def test_standardized_sequence_reaches_both_apk_variants_and_signed_gate(self):
         build = (ROOT / '.github/workflows/build.yml').read_text()

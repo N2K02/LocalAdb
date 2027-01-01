@@ -81,9 +81,7 @@ updater on all four debug/release classpaths, exact transitive NetworkCore
 runtime dependency edge, regular native JNI bytes and 16KiB ELF
 alignment (no native TLS lab). This exact exception cannot publish a main
 build; switch to a reviewed stable shared release before stable approval.
-The disposable minified emulator exercises the actual Installed/build UI
-and restores the initial update channel, without fetching or installing an
-arbitrary public update.
+The disposable minified emulator is manual-only. In Actions → Build APK → Run workflow, enable `emulator_smoke` to exercise the actual Installed/build UI, restore the initial update channel, and perform startup/navigation/reboot checks. This run uploads artifacts but publishes no release. Normal PR and main builds skip emulator setup and boot, while retaining unit tests, lint, R8 minification, signed APK identity/signature and native alignment/payload checks. Real-device runtime testing remains necessary.
 
 ## Native Shizuku (no extra manager app installed)
 

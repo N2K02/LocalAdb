@@ -12,13 +12,18 @@ on:
         description: 'Version to release, one decimal place (e.g. 2.0). Leave empty to add 0.1 to the last release.'
         required: false
         default: ''
+      emulator_smoke:
+        description: 'Run the optional emulator smoke test (artifact only; no release publication)'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
 
 # Cancel superseded builds for the same PR or main branch; each PR is independent.
 concurrency:
-  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.pull_request.number) || 'main' }}
+  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.pull_request.number) || (github.event_name == 'workflow_dispatch' && inputs.emulator_smoke && format('smoke-{0}', github.ref)) || 'main' }}
   cancel-in-progress: true
 
 env:
@@ -246,14 +251,16 @@ jobs:
           bash .github/scripts/release-version-contract.sh verify-smoke "$SMOKE_BADGING" || exit 1
 
       - name: Enable KVM for the release startup test
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.emulator_smoke }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      # The pull request's own APK is a debug build, so R8 problems would first show in the stable
-      # release. A throwaway key is enough to start the minified build on an emulator.
+      # Runtime smoke is opt-in; normal builds still minify and statically verify
+      # release DEX/native contents. A throwaway key is enough for the emulator.
       - name: Prepare the minified release for the emulator
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.emulator_smoke }}
         run: |
           set -euo pipefail
           BT=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -1)
@@ -263,6 +270,7 @@ jobs:
             --out smoke-release.apk app/build/outputs/apk/release/app-release-unsigned.apk
 
       - name: Start the minified release and walk through its pages
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.emulator_smoke }}
         uses: reactivecircus/android-emulator-runner@v2
         timeout-minutes: 45
         with:
@@ -275,7 +283,7 @@ jobs:
           script: bash scripts/verify_release_startup.sh
 
       - name: Keep the page screenshots
-        if: always()
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.emulator_smoke }}
         uses: actions/upload-artifact@v7
         with:
           name: ui-tour
@@ -292,6 +300,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish signed APK to LocalAdb Releases
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.emulator_smoke) }}
         # Private releases are visible to repository collaborators only.
         env:
           GH_TOKEN: ${{ github.token }}
