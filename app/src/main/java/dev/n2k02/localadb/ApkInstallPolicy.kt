@@ -14,6 +14,16 @@ internal object ApkInstallPolicy {
 
     fun validLength(bytes: Long): Boolean = bytes in 1..MAX_APK_BYTES
 
+    fun canReselect(error: Boolean, abandoned: Boolean): Boolean = error && !abandoned
+
+    /** Never expose provider URIs or raw provider exception text in the popup. */
+    fun stagingError(denied: Boolean, unavailable: Boolean, detail: String?): String = when {
+        denied -> "Android did not grant LocalADB access to this APK. Choose the same file from Downloads using Files."
+        unavailable -> "The APK is missing or cannot be read. Choose the file again from Files."
+        detail == "APK exceeds 512 MB" || detail == "APK is empty" || detail == "Invalid APK or unsupported split APK" -> detail
+        else -> "Unable to read or validate the selected APK. Choose a valid APK from Files."
+    }
+
     fun installedChanged(previousVersion: Long?, previousUpdate: Long?,
         currentVersion: Long?, currentUpdate: Long?): Boolean {
         if (currentVersion == null || currentUpdate == null) return false

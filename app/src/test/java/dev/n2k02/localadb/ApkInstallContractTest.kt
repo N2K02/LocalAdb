@@ -7,6 +7,19 @@ import java.io.File
 import java.util.UUID
 
 class ApkInstallContractTest {
+    @Test fun inaccessibleApkOffersSystemDocumentPickerAndRestagesOnlyAfterError() {
+        val activity = File("src/main/java/dev/n2k02/localadb/ApkInstallActivity.kt").readText()
+        val model = File("src/main/java/dev/n2k02/localadb/ApkInstallViewModel.kt").readText()
+        assertTrue(activity.contains("ActivityResultContracts.OpenDocument()"))
+        assertTrue(activity.contains("Choose APK from Files"))
+        assertTrue(activity.contains("model.selectAgain(uri)"))
+        assertTrue(activity.contains("model.start(if (pickerPending) null else uri)"))
+        assertTrue(model.contains("ApkInstallPolicy.canReselect(state.value.phase == ApkInstallUiState.Phase.ERROR, pendingCleanup)"))
+        assertTrue(model.contains("failure is SecurityException"))
+        assertTrue(model.contains("app.contentResolver.openInputStream(input)"))
+        assertFalse(activity.contains("MANAGE_EXTERNAL_STORAGE"))
+    }
+
     @Test fun exportedHandlerFiltersOnlyApkMimeAndContentUris() {
         val xml = File("src/main/AndroidManifest.xml").readText()
         assertTrue(xml.contains("android:name=\".ApkInstallActivity\""))

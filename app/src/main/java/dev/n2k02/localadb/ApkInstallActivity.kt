@@ -83,6 +83,29 @@ import dev.n2k02.theme.N2K02Theme
 class ApkInstallActivity : ComponentActivity() {
     private lateinit var model: ApkInstallViewModel
     private val closing = mutableStateOf(false)
+    private var pickerPending by mutableStateOf(false)
+    private val apkPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        pickerPending = false
+        if (uri != null && !closing.value) model.selectAgain(uri)
+    }
+
+    private fun chooseApkAgain() {
+        if (pickerPending || closing.value) return
+        pickerPending = true
+        try {
+            // Some Downloads providers label APKs as generic binary or ZIP. The
+            // actual staged archive is validated; MIME alone is not trusted.
+            apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "application/zip"))
+        } catch (_: Exception) {
+            pickerPending = false
+            model.pickerUnavailable()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("apk_picker_pending", pickerPending)
+        super.onSaveInstanceState(outState)
+    }
 
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -164,15 +187,24 @@ class ApkInstallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         model = ViewModelProvider(this)[ApkInstallViewModel::class.java]
+        pickerPending = savedInstanceState?.getBoolean("apk_picker_pending") == true
         val uri = when (intent?.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> {
-                @Suppress("DEPRECATION")
-                intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+                val shared = runCatching {
+                    if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                    else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+                    }
+                }.getOrNull()
+                shared ?: intent.clipData?.takeIf { it.itemCount == 1 }?.getItemAt(0)?.uri
             }
             else -> null
         }
-        model.start(uri)
+        // On process recreation while Files is open, do not race the original
+        // inaccessible URI against the new user-selected result.
+        model.start(if (pickerPending) null else uri)
         setContent {
             N2K02Theme {
                 val state by model.state.collectAsState()
@@ -565,7 +597,16 @@ class ApkInstallActivity : ComponentActivity() {
                                 Button(onClick = ::requestUnknownSources) { Text("Settings") }
                             }
                         }
-                        ApkInstallUiState.Phase.RESULT, ApkInstallUiState.Phase.ERROR -> {
+                        ApkInstallUiState.Phase.ERROR -> {
+                            Button(onClick = ::chooseApkAgain, enabled = !closing.value && !pickerPending,
+                                modifier = Modifier.fillMaxWidth()) {
+                                Text("Choose APK from Files")
+                            }
+                            TextButton(onClick = close, enabled = !closing.value, modifier = Modifier.fillMaxWidth()) {
+                                Text("Close")
+                            }
+                        }
+                        ApkInstallUiState.Phase.RESULT -> {
                             Row(modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically) {

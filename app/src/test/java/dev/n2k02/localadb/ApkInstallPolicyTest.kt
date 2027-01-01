@@ -5,6 +5,19 @@ import org.junit.Test
 import java.util.UUID
 
 class ApkInstallPolicyTest {
+    @Test fun deniedOrExpiredUriCanBeReselectedWithoutExposingProviderDetails() {
+        val secret = "content://media/external/downloads/40646"
+        val denied = ApkInstallPolicy.stagingError(true, false, secret)
+        val missing = ApkInstallPolicy.stagingError(false, true, secret)
+        org.junit.Assert.assertTrue(denied.contains("Downloads"))
+        org.junit.Assert.assertTrue(missing.contains("Choose"))
+        org.junit.Assert.assertFalse(denied.contains(secret))
+        org.junit.Assert.assertFalse(missing.contains(secret))
+        org.junit.Assert.assertTrue(ApkInstallPolicy.canReselect(true, false))
+        org.junit.Assert.assertFalse(ApkInstallPolicy.canReselect(false, false))
+        org.junit.Assert.assertFalse(ApkInstallPolicy.canReselect(true, true))
+    }
+
     @Test fun acceptsOnlyCanonicalSessionIds() {
         val good = UUID.randomUUID().toString()
         assertTrue(ApkInstallPolicy.validSession(good))

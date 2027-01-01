@@ -59,12 +59,31 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
     fun start(input: Uri?) {
         if (started) return
         started = true
+        stage(input)
+    }
+
+    fun selectAgain(input: Uri) {
+        if (!ApkInstallPolicy.canReselect(state.value.phase == ApkInstallUiState.Phase.ERROR, pendingCleanup)) return
+        stage(input)
+    }
+
+    fun pickerUnavailable() {
+        if (state.value.phase == ApkInstallUiState.Phase.ERROR) {
+            state.value = state.value.copy(message = "Android Files is unavailable. Open the APK from a file manager that shares read access.")
+        }
+    }
+
+    private fun stage(input: Uri?) {
         if (input == null || input.scheme != "content") {
             state.value = ApkInstallUiState(loading = false, phase = ApkInstallUiState.Phase.ERROR,
-                message = "Select an APK from a file manager",
+                message = "Choose an APK from Files to grant LocalADB read access.",
                 outcome = ApkInstallUiState.Outcome.FAILED)
             return
         }
+        state.value = ApkInstallUiState()
+        priorVersion = null
+        priorUpdate = null
+        apkFilename = ""
         viewModelScope.launch {
             try {
                 apkFilename = withContext(Dispatchers.IO) { InstallHistory.filename(app, input) }
@@ -126,9 +145,10 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                withContext(Dispatchers.IO) { runCatching { ApkInstallProvider.cleanup(app, session) } }
                 appLog.append("APK installer: validation failure (${failure.javaClass.simpleName})")
                 state.value = ApkInstallUiState(loading = false,
-                    message = failure.message ?: "Unable to stage APK",
+                    message = ApkInstallPolicy.stagingError(failure is SecurityException, failure is java.io.FileNotFoundException, failure.message),
                     phase = ApkInstallUiState.Phase.ERROR,
                     outcome = ApkInstallUiState.Outcome.FAILED)
             }
