@@ -53,7 +53,7 @@ android {
 dependencies {
     implementation("dev.n2k02:theme:0.1.21")
     implementation("dev.n2k02:updater:0.1.0-exp-a75ac468a5bf")
-    implementation("dev.n2k02:adb-core:0.1.0-exp-9caa17b8470c")
+    implementation("dev.n2k02:adb-core:0.1.0-exp-c99288d07829")
     implementation("androidx.compose.material3:material3:1.6.0-alpha03")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.activity:activity-compose:1.13.1")
@@ -74,7 +74,7 @@ val verifyComposeMaterial3RuntimeAbi = tasks.register("verifyComposeMaterial3Run
     description = "Fail the build if Material 3's compile and runtime versions diverge"
     doLast {
         val expected = "1.6.0-alpha03"
-        val sharedPins = mapOf("theme" to "0.1.21", "updater" to "0.1.0-exp-a75ac468a5bf", "adb-core" to "0.1.0-exp-9caa17b8470c")
+        val sharedPins = mapOf("theme" to "0.1.21", "updater" to "0.1.0-exp-a75ac468a5bf", "adb-core" to "0.1.0-exp-c99288d07829")
         listOf("debugCompileClasspath", "debugRuntimeClasspath", "releaseCompileClasspath", "releaseRuntimeClasspath").forEach { configurationName ->
             val resolution = configurations.getByName(configurationName).incoming.resolutionResult
             val resolvedModules = resolution.allComponents.mapNotNull { it.moduleVersion }
@@ -166,13 +166,13 @@ tasks.matching { it.name == "preBuild" }.configureEach {
 val verifyAdbCoreArtifact = tasks.register("verifyAdbCoreArtifact") {
     group = "verification"
     val library = configurations.detachedConfiguration(
-        dependencies.create("dev.n2k02:adb-core:0.1.0-exp-9caa17b8470c@aar"))
+        dependencies.create("dev.n2k02:adb-core:0.1.0-exp-c99288d07829@aar"))
     library.isTransitive = false
     inputs.files(library)
     doLast {
         val digest = MessageDigest.getInstance("SHA-256").digest(library.singleFile.readBytes())
             .joinToString("") { "%02x".format(it) }
-        check(digest == "278275a8e5525a84398c7fbde8a5e169d9b14776c8625bd67725bb6d37c137c1") { "Shared adb-core package checksum mismatch: $digest" }
+        check(digest == "53b55fa53c24112894153e83449d17e35fbdc2fb29f5e1175ff91a7ddd858168") { "Shared adb-core package checksum mismatch: $digest" }
         println("Verified pinned adb-core AAR sha256=$digest")
     }
 }
