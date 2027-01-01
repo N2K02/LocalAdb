@@ -290,10 +290,11 @@ internal object AndroidAutoPackageInstaller {
         if (!(NativeShizukuManager.state.value.serviceReady && runCatching {
                 Shizuku.pingBinder() && Shizuku.getUid() == Process.SHELL_UID
             }.getOrDefault(false))) {
+            discardSelectionFile(activity)
             state.value = state.value.copy(
-                resultStatus = ResultStatus.FAILED,
+                selectionAvailable = false, resultStatus = ResultStatus.FAILED,
                 message = "Direct install requires the embedded Shizuku shell (UID 2000). " +
-                    "Start Shizuku or select Native install.",
+                    "Start Shizuku and choose the APK again.",
                 details = "Direct shell service unavailable")
             return
         }

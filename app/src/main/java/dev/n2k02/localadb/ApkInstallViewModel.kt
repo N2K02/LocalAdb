@@ -12,6 +12,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,6 +57,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
     private var pendingCleanup = false
     private var apkFilename = ""
     private var nativeAttempt = false
+    private var nativeExpiry: Job? = null
     fun start(input: Uri?) {
         if (started) return
         started = true
@@ -173,7 +176,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             }.getOrDefault(false)
         }
         if (!ready) {
-            resetReady("Shizuku is not ready. Start the Shizuku server or choose Native install.", error = true)
+            resetReady("Shizuku is not ready. Choose the APK again after starting Shizuku.", error = true)
             appLog.append("APK installer: Shizuku shell not ready")
             return@launch
         }
@@ -232,6 +235,26 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
         state.value = state.value.copy(phase = ApkInstallUiState.Phase.INSTALLING,
             message = "", isError = false, outcome = ApkInstallUiState.Outcome.NONE,
             activitySteps = listOf(timedStep(if (native) "Opening Android package installer" else "Starting Shizuku installation service")))
+        if (native) {
+            // Android may fail to return an ActivityResult. Bound the lifetime of
+            // this private snapshot even if the installer never responds.
+            nativeExpiry?.cancel()
+            ApkInstallProvider.file(app, session).setLastModified(System.currentTimeMillis())
+            nativeExpiry = viewModelScope.launch {
+                delay(ApkInstallPolicy.NATIVE_INSTALL_TIMEOUT_MS)
+                if (nativeAttempt && state.value.phase == ApkInstallUiState.Phase.INSTALLING) {
+                    nativeAttempt = false
+                    val message = "Installer timed out. Installation not verified; check the installed version before retrying."
+                    pendingCleanup = true
+                    runCatching { app.revokeUriPermission(stagedUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    ApkInstallProvider.cleanup(app, session)
+                    InstallHistory.finish(app, session, "Not verified", message, state.value.activitySteps)
+                    state.value = state.value.copy(phase = ApkInstallUiState.Phase.RESULT,
+                        message = message, isError = true, outcome = ApkInstallUiState.Outcome.UNVERIFIED,
+                        activitySteps = (state.value.activitySteps + timedStep(message)).takeLast(250))
+                }
+            }
+        }
     }
 
     fun permissionRequired() {
@@ -240,6 +263,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
     }
 
     fun resetReady(message: String, error: Boolean = false) {
+        if (error) nativeExpiry?.cancel()
         if (nativeAttempt && error) {
             InstallHistory.finish(app, session, "Failed", message, state.value.activitySteps)
             nativeAttempt = false
@@ -268,6 +292,8 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
     }
 
     fun complete(resultSuccess: Boolean, cancelled: Boolean, requestedInstaller: String? = null) {
+        if (!nativeAttempt || state.value.phase != ApkInstallUiState.Phase.INSTALLING) return
+        nativeExpiry?.cancel()
         val verified = installed()
         val completedStep = when {
             cancelled -> "Android installation cancelled"

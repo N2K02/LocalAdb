@@ -21,6 +21,8 @@ class ApkInstallPolicyTest {
     @Test fun expiredCacheIsCleanedOnlyWhenNotActive() {
         val now = 1_800_000_000_000L
         val age = ApkInstallPolicy.ABANDONED_APK_AGE_MS
+        assertEquals(600_000L, ApkInstallPolicy.NATIVE_INSTALL_TIMEOUT_MS)
+        assertTrue(age > ApkInstallPolicy.NATIVE_INSTALL_TIMEOUT_MS)
         assertFalse(ApkInstallPolicy.expiredTemporaryFile(now - age + 1, now, false))
         assertTrue(ApkInstallPolicy.expiredTemporaryFile(now - age, now, false))
         assertFalse(ApkInstallPolicy.expiredTemporaryFile(now - age, now, true))

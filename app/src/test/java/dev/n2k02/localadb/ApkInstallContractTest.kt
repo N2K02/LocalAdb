@@ -20,6 +20,16 @@ class ApkInstallContractTest {
         assertFalse(activity.contains("MANAGE_EXTERNAL_STORAGE"))
     }
 
+    @Test fun nativeInstallerTimeoutRemovesStagedApkAndFencesLateResults() {
+        val model = File("src/main/java/dev/n2k02/localadb/ApkInstallViewModel.kt").readText()
+        val timeout = model.substringAfter("delay(ApkInstallPolicy.NATIVE_INSTALL_TIMEOUT_MS)")
+            .substringBefore("fun permissionRequired()")
+        assertTrue(timeout.contains("ApkInstallProvider.cleanup(app, session)"))
+        assertTrue(timeout.contains("Outcome.UNVERIFIED"))
+        assertTrue(timeout.contains("nativeAttempt = false"))
+        assertTrue(model.substringAfter("fun complete(").contains("if (!nativeAttempt || state.value.phase != ApkInstallUiState.Phase.INSTALLING) return"))
+    }
+
     @Test fun apkImportUsesPrivateStorageWithoutBroadStoragePermissions() {
         val manifest = File("src/main/AndroidManifest.xml").readText()
         val provider = File("src/main/java/dev/n2k02/localadb/ApkInstallProvider.kt").readText()

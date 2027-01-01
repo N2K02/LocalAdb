@@ -14,6 +14,7 @@ internal object ApkInstallPolicy {
 
     fun validLength(bytes: Long): Boolean = bytes in 1..MAX_APK_BYTES
 
+    const val NATIVE_INSTALL_TIMEOUT_MS = 10 * 60_000L
     const val ABANDONED_APK_AGE_MS = 30 * 60_000L
     fun expiredTemporaryFile(modified: Long, now: Long, active: Boolean): Boolean =
         !active && modified > 0 && modified <= now && now - modified >= ABANDONED_APK_AGE_MS
