@@ -35,6 +35,29 @@ class DashboardPresentationTest {
         assertEquals(0.5f, DashboardPresentation.permissionCoverage(true, 2, 2)!!, 0.0001f)
     }
 
+    @Test fun installerActionsRespectSelectionActivityAndLiveShizuku() {
+        for (selected in listOf(false, true))
+            for (busy in listOf(false, true))
+                for (pending in listOf(false, true))
+                    for (activity in listOf(false, true))
+                        for (ready in listOf(false, true)) {
+                            val actions = DashboardPresentation.installerActions(selected, busy, pending, activity, ready)
+                            val idle = !busy && !pending
+                            assertEquals(idle, actions.chooseEnabled)
+                            assertEquals(selected, actions.showMethods)
+                            assertEquals(idle && selected && activity, actions.systemEnabled)
+                            assertEquals(idle && selected && activity && ready, actions.shizukuEnabled)
+                        }
+    }
+
+    @Test fun installerButtonsUseAvailabilityPolicy() {
+        val source = java.io.File("src/main/java/dev/n2k02/localadb/AndroidAutoInstallerCard.kt").readText()
+        assertTrue(source.contains("if (actions.showMethods) {"))
+        assertEquals(2, "enabled = actions.shizukuEnabled".toRegex().findAll(source).count())
+        assertTrue(source.contains("enabled = actions.systemEnabled"))
+        assertTrue(source.contains("server.serviceReady && !server.starting && !server.stopping"))
+    }
+
     @Test fun homePermissionChipsAlwaysUseVerifiedSets() {
         val screen = java.io.File(
             "src/main/java/dev/n2k02/localadb/LocalAdbScreen.kt").readText()

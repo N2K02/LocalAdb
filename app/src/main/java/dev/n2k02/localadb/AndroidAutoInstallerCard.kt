@@ -36,6 +36,10 @@ internal fun AndroidAutoInstallerCard() {
     val state by AndroidAutoPackageInstaller.state.collectAsState()
     val server by NativeShizukuManager.state.collectAsState()
     var showDetails by rememberSaveable { mutableStateOf(false) }
+    val actions = DashboardPresentation.installerActions(
+        selected = state.packageName != null, busy = state.busy, pending = state.pending,
+        activityAvailable = activity != null, shizukuReady = server.serviceReady && !server.starting && !server.stopping,
+    )
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             showDetails = false
@@ -53,11 +57,13 @@ internal fun AndroidAutoInstallerCard() {
                 tone = DashboardTone.INFO,
                 status = when {
                     state.pending || state.busy -> "Working"
+                    server.starting -> "Shizuku starting"
+                    server.stopping -> "Shizuku stopping"
                     server.serviceReady -> "Shizuku ready"
                     else -> "Shizuku offline"
                 },
                 statusTone = when {
-                    state.pending || state.busy -> DashboardTone.WARN
+                    state.pending || state.busy || server.starting || server.stopping -> DashboardTone.WARN
                     server.serviceReady -> DashboardTone.GOOD
                     else -> DashboardTone.WARN
                 },
@@ -82,24 +88,23 @@ internal fun AndroidAutoInstallerCard() {
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    modifier = Modifier.weight(1f),
-                    enabled = !state.busy && !state.pending,
-                    onClick = {
-                        picker.launch(arrayOf("application/vnd.android.package-archive",
-                            "application/octet-stream"))
-                    }
-                ) {
-                    Icon(Icons.Rounded.FileOpen, contentDescription = null,
-                        modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Choose APK", maxLines = 1)
+            Button(
+                modifier = Modifier.fillMaxWidth(),
+                enabled = actions.chooseEnabled,
+                onClick = {
+                    picker.launch(arrayOf("application/vnd.android.package-archive",
+                        "application/octet-stream"))
                 }
-                Button(
-                    modifier = Modifier.weight(1f),
-                    enabled = activity != null && state.packageName != null &&
-                        !state.busy && !state.pending,
+            ) {
+                Icon(Icons.Rounded.FileOpen, contentDescription = null,
+                    modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(if (actions.showMethods) "Choose another APK" else "Choose APK", maxLines = 1)
+            }
+            if (actions.showMethods) {
+                FilledTonalButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = actions.shizukuEnabled,
                     onClick = { activity?.let(AndroidAutoPackageInstaller::installViaShizuku) }
                 ) {
                     Icon(Icons.Rounded.InstallMobile, contentDescription = null,
@@ -107,8 +112,6 @@ internal fun AndroidAutoInstallerCard() {
                     Spacer(Modifier.width(5.dp))
                     Text("Shizuku assisted")
                 }
-            }
-            if (state.packageName != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -129,7 +132,7 @@ internal fun AndroidAutoInstallerCard() {
                     }
                     FilledTonalButton(
                         modifier = Modifier.weight(1.15f),
-                        enabled = activity != null && !state.busy && !state.pending,
+                        enabled = actions.shizukuEnabled,
                         shape = MaterialTheme.shapes.extraLarge,
                         onClick = { activity?.let(AndroidAutoPackageInstaller::installDirectFromHome) }
                     ) {
@@ -141,7 +144,7 @@ internal fun AndroidAutoInstallerCard() {
                 }
                 TextButton(
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = activity != null && !state.busy && !state.pending,
+                    enabled = actions.systemEnabled,
                     onClick = { activity?.installApkWithSystem() },
                 ) { Text("Android system installer") }
             }

@@ -266,9 +266,20 @@ private fun HomePage(modifier: Modifier) {
                     tone = DashboardTone.INFO,
                     subtitle = if (connection.connected) "Authorized ADB shell · UID 2000"
                     else "Waiting for an authorized ADB shell",
-                    status = if (connection.connected) "Ready" else "Offline",
-                    statusTone = if (connection.connected) DashboardTone.GOOD
-                    else DashboardTone.ERROR,
+                    status = if (connection.connected) "Ready" else when (connection.phase) {
+                        Phase.SEARCHING -> "Searching"
+                        Phase.PAIRING -> "Pairing"
+                        Phase.CONNECTING -> "Connecting"
+                        Phase.NEEDS_HELP -> "Setup needed"
+                        Phase.STOPPED -> "Stopped"
+                        else -> "Offline"
+                    },
+                    statusTone = when {
+                        connection.connected -> DashboardTone.GOOD
+                        connection.phase in listOf(Phase.SEARCHING, Phase.PAIRING, Phase.CONNECTING) -> DashboardTone.INFO
+                        connection.phase == Phase.NEEDS_HELP -> DashboardTone.WARN
+                        else -> DashboardTone.NEUTRAL
+                    },
                     compact = true,
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -298,37 +309,6 @@ private fun HomePage(modifier: Modifier) {
         }
 
         AdbHomeSetupCard()
-        // The canonical shared pairing flow remains visible when offline. Once
-        // connected, keep the approved setup card available without faking a pairing.
-        if (connection.connected) {
-            ModernPanel(Modifier.fillMaxWidth(), DashboardTone.INFO, compact = true) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ModernSectionHeader(
-                        title = "Set up ADB (onboarding)",
-                        subtitle = "Pair your device with ADB to enable a local shell, app management, and advanced tools.",
-                        icon = Icons.Rounded.AutoFixHigh, tone = DashboardTone.INFO,
-                        compact = true,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { AdbEngine.openDeveloperOptions(context) },
-                            contentPadding = PaddingValues(horizontal = 12.dp)) {
-                            Icon(Icons.Rounded.Link, contentDescription = null,
-                                modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Pair device")
-                        }
-                        OutlinedButton(onClick = { AdbEngine.retry(context) },
-                            contentPadding = PaddingValues(horizontal = 12.dp)) {
-                            Icon(Icons.Rounded.RestartAlt, contentDescription = null,
-                                modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Recovery")
-                        }
-                    }
-                }
-            }
-        }
-
         ModernPanel(Modifier.fillMaxWidth(), DashboardTone.INFO, compact = true) {
             Column(
                 modifier = Modifier.animateContentSize(),
@@ -347,8 +327,9 @@ private fun HomePage(modifier: Modifier) {
                         else -> "Offline"
                     },
                     statusTone = when {
-                        shizuku.serviceReady -> DashboardTone.GOOD
                         shizuku.starting || shizuku.stopping -> DashboardTone.WARN
+                        shizuku.serviceReady -> DashboardTone.GOOD
+                        shizuku.manuallyStopped -> DashboardTone.NEUTRAL
                         else -> DashboardTone.ERROR
                     },
                     compact = true,
