@@ -131,8 +131,13 @@ internal object ShizukuSupervisorPlan {
         "[ \"${dollar}(stat -c %u $BINARY)\" = 2000 ] && [ \"${dollar}(stat -c %a $BINARY)\" = 700 ] && " +
         "[ \"${dollar}(stat -c %h $BINARY)\" = 1 ] && sha256sum $BINARY )"
     enum class Outcome { FINISHED, INTEGRITY, OWNERSHIP, UNCERTAIN }
+    private val ownershipStages = setOf("root", "generation", "lib", "abi", "base", "starter", "rish",
+        "base_hash", "rish_hash", "starter_hash", "server_log")
+    fun ownershipStage(output: String): String? = output.trim().removePrefix("localadb_supervisor:ownership:")
+        .takeIf { output.trim().startsWith("localadb_supervisor:ownership:") && it in ownershipStages }
     fun outcome(exit: Int, output: String, truncated: Boolean): Outcome {
         if (truncated || output.length > 256) return Outcome.UNCERTAIN
+        if (exit != 0 && ownershipStage(output) != null) return Outcome.OWNERSHIP
         return when (output.trim()) {
             "localadb_supervisor:starter_finished" -> if (exit == 0) Outcome.FINISHED else Outcome.UNCERTAIN
             "localadb_supervisor:integrity" -> if (exit != 0) Outcome.INTEGRITY else Outcome.UNCERTAIN

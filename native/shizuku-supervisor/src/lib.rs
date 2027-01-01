@@ -24,6 +24,7 @@ const ROOT: &str = "/data/local/tmp/dev.n2k02.localadb-shizuku";
 pub enum Failure {
     Unsupported,
     Ownership,
+    OwnershipAt(&'static str),
     Integrity,
     Busy,
     Io,
@@ -37,6 +38,7 @@ impl Failure {
         match self {
             Self::Unsupported => "unsupported",
             Self::Ownership => "ownership",
+            Self::OwnershipAt(stage) => stage,
             Self::Integrity => "integrity",
             Self::Busy => "busy",
             Self::Io => "io",
@@ -53,6 +55,14 @@ impl From<io::Error> for Failure {
     }
 }
 type Result<T> = std::result::Result<T, Failure>;
+
+// Report only fixed internal stages, not arbitrary paths or OS error text.
+fn ownership_at<T>(result: Result<T>, stage: &'static str) -> Result<T> {
+    result.map_err(|failure| match failure {
+        Failure::Ownership => Failure::OwnershipAt(stage),
+        other => other,
+    })
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CancelProof {
     NoStarterSpawn,
@@ -540,13 +550,24 @@ fn open_log(path: &Path, owner: u32) -> Result<File> {
     if !m.is_file()
         || m.uid() != owner
         || m.nlink() != 1
-        || m.mode() & 0o7022 != 0
+        || m.mode() & 0o7000 != 0
         || Identity::read(&m) != Identity::read(&fs::symlink_metadata(path)?)
     {
         return Err(Failure::Ownership);
     }
     use std::os::unix::fs::PermissionsExt;
+    // A previous starter may have left an ordinary 0644/0664 log. Repair
+    // only the already-open, shell-owned, single-link regular file. Never
+    // repair executable payloads, foreign files, special bits or links.
     file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    let repaired = file.metadata()?;
+    if !repaired.is_file() || repaired.uid() != owner || repaired.nlink() != 1
+        || repaired.mode() & 0o7777 != 0o600
+        || repaired.dev() != m.dev() || repaired.ino() != m.ino()
+        || Identity::read(&repaired) != Identity::read(&fs::symlink_metadata(path)?)
+    {
+        return Err(Failure::Ownership);
+    }
     file.set_len(0)?;
     Ok(file)
 }
@@ -558,27 +579,27 @@ fn open_log(path: &Path, owner: u32) -> Result<File> {
 /// An exact verified Binder readiness check remains required afterwards.
 pub fn supervise_existing_starter(generation: &str) -> Result<()> {
     let p = pins()?;
-    let dir = owned_root()?;
+    let dir = ownership_at(owned_root(), "ownership:root")?;
     let guards = Guards {
         dir,
         owner: SHELL_UID,
     };
-    let _lock = guards.claim_launch(generation)?;
+    let _lock = ownership_at(guards.claim_launch(generation), "ownership:generation")?;
     let libs = dir.join("lib");
     let abi = libs.join(p.short);
-    validate_dir(&libs, SHELL_UID, None)?;
-    validate_dir(&abi, SHELL_UID, None)?;
-    let base = CheckedFile::open(&dir.join("base.apk"), SHELL_UID, 0o400, MAX_APK_BYTES)?;
-    let starter = CheckedFile::open(&dir.join("libshizuku.so"), SHELL_UID, 0o700, MAX_JNI_BYTES)?;
-    let rish = CheckedFile::open(&abi.join("librish.so"), SHELL_UID, 0o644, MAX_JNI_BYTES)?;
-    verify_hash(&base, BASE_SHA, &guards, generation)?;
-    verify_hash(&rish, p.rish, &guards, generation)?;
-    verify_hash(&starter, p.starter, &guards, generation)?;
-    let log = open_log(&dir.join("server.log"), SHELL_UID)?;
-    base.unchanged()?;
-    starter.unchanged()?;
-    rish.unchanged()?;
-    validate_dir(dir, SHELL_UID, Some(0o700))?;
+    ownership_at(validate_dir(&libs, SHELL_UID, None), "ownership:lib")?;
+    ownership_at(validate_dir(&abi, SHELL_UID, None), "ownership:abi")?;
+    let base = ownership_at(CheckedFile::open(&dir.join("base.apk"), SHELL_UID, 0o400, MAX_APK_BYTES), "ownership:base")?;
+    let starter = ownership_at(CheckedFile::open(&dir.join("libshizuku.so"), SHELL_UID, 0o700, MAX_JNI_BYTES), "ownership:starter")?;
+    let rish = ownership_at(CheckedFile::open(&abi.join("librish.so"), SHELL_UID, 0o644, MAX_JNI_BYTES), "ownership:rish")?;
+    ownership_at(verify_hash(&base, BASE_SHA, &guards, generation), "ownership:base_hash")?;
+    ownership_at(verify_hash(&rish, p.rish, &guards, generation), "ownership:rish_hash")?;
+    ownership_at(verify_hash(&starter, p.starter, &guards, generation), "ownership:starter_hash")?;
+    let log = ownership_at(open_log(&dir.join("server.log"), SHELL_UID), "ownership:server_log")?;
+    ownership_at(base.unchanged(), "ownership:base")?;
+    ownership_at(starter.unchanged(), "ownership:starter")?;
+    ownership_at(rish.unchanged(), "ownership:rish")?;
+    ownership_at(validate_dir(dir, SHELL_UID, Some(0o700)), "ownership:root")?;
     // Exact pinned compatibility executor only. Never change UID, SELinux,
     // cgroup or namespaces here, never invoke another arbitrary executable.
     if guards.check(generation)? {
@@ -587,15 +608,15 @@ pub fn supervise_existing_starter(generation: &str) -> Result<()> {
     // A durable before-spawn marker is conservative: even a failed spawn may
     // be reported as potentially detached. Cancellation ack NEVER implies
     // this existing Next server has stopped; the managed Binder/PID check does.
-    guards.write("supervisor.spawned", generation)?;
+    ownership_at(guards.write("supervisor.spawned", generation), "ownership:generation")?;
     if guards.check(generation)? {
         return Err(Failure::Cancelled);
     }
     // Recheck launch target inode/mode/size as close to spawn as possible.
     // Another process sharing UID 2000 is not an isolation boundary.
-    base.unchanged()?;
-    rish.unchanged()?;
-    starter.unchanged()?;
+    ownership_at(base.unchanged(), "ownership:base")?;
+    ownership_at(rish.unchanged(), "ownership:rish")?;
+    ownership_at(starter.unchanged(), "ownership:starter")?;
     let mut child = Command::new(&starter.path)
         .arg("--apk=/data/local/tmp/dev.n2k02.localadb-shizuku/base.apk")
         .env("LD_LIBRARY_PATH", dir)
@@ -828,6 +849,32 @@ mod tests {
             guard.cancel(&new, Duration::from_secs(1)),
             Ok(CancelProof::NoStarterSpawn)
         );
+    }
+
+    #[test]
+    fn legacy_owned_log_mode_is_repaired_but_payload_modes_are_not() {
+        let t = Temp::new();
+        let log = t.0.join("server.log");
+        file(&log, 0o664);
+        let fd = open_log(&log, owner()).unwrap();
+        assert_eq!(fd.metadata().unwrap().mode() & 0o7777, 0o600);
+        assert_eq!(fd.metadata().unwrap().len(), 0);
+        file(&log, 0o664);
+        assert!(open_log(&log, owner().wrapping_add(1)).is_err());
+        assert_eq!(fs::read(&log).unwrap(), b"synthetic payload");
+        assert!(CheckedFile::open(&log, owner(), 0o700, 64).is_err());
+        file(&log, 0o4600);
+        assert!(open_log(&log, owner()).is_err());
+        assert_eq!(fs::read(&log).unwrap(), b"synthetic payload");
+    }
+
+    #[test]
+    fn ownership_diagnostics_preserve_other_failure_types() {
+        assert_eq!(ownership_at::<()>(Err(Failure::Ownership), "ownership:server_log"),
+            Err(Failure::OwnershipAt("ownership:server_log")));
+        assert_eq!(ownership_at::<()>(Err(Failure::Integrity), "ownership:base"),
+            Err(Failure::Integrity));
+        assert_eq!(Failure::OwnershipAt("ownership:starter").label(), "ownership:starter");
     }
 
     #[test]

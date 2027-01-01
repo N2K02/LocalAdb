@@ -558,7 +558,10 @@ internal object NativeShizukuManager {
             val outcome = ShizukuSupervisorPlan.outcome(result.exitCode, result.output, result.truncated)
             if (outcome == ShizukuSupervisorPlan.Outcome.INTEGRITY) confirmedDigestMismatch = true
             check(outcome == ShizukuSupervisorPlan.Outcome.FINISHED) {
-                "Rust launch supervisor did not verify the existing starter: " + outcome.name
+                val stage = ShizukuSupervisorPlan.ownershipStage(result.output)
+                    .takeIf { outcome == ShizukuSupervisorPlan.Outcome.OWNERSHIP }
+                "Rust launch supervisor did not verify the existing starter: " + outcome.name +
+                    (stage?.let { " (" + it.replace('_', ' ') + ")" } ?: "")
             }
             Log.i(TAG, "Verified Rust launch supervisor completed the pinned Next starter")
             val beganWaiting = SystemClock.elapsedRealtime()

@@ -90,6 +90,15 @@ class ShizukuSupervisorPlanTest {
         assertFalse(plan.stoppedProof(ShizukuSupervisorPlan.CancelProof.UNCONFIRMED,true,false,10,11,true))
     }
 
+    @Test fun ownershipStageIsBoundedAndNeverAcceptsSuccessfulFailureMarker() {
+        val marker = "localadb_supervisor:ownership:server_log"
+        assertEquals("server_log", plan.ownershipStage(marker))
+        assertEquals(ShizukuSupervisorPlan.Outcome.OWNERSHIP, plan.outcome(1, marker, false))
+        assertEquals(ShizukuSupervisorPlan.Outcome.UNCERTAIN, plan.outcome(0, marker, false))
+        assertEquals(ShizukuSupervisorPlan.Outcome.UNCERTAIN, plan.outcome(1, marker, true))
+        assertNull(plan.ownershipStage("localadb_supervisor:ownership:foreign/path"))
+        assertNull(plan.ownershipStage(marker + "\n" + marker))
+    }
     @Test fun completionRequiresExactMarkerAndRealExitStatus() {
         val fin = "localadb_supervisor:starter_finished"
         assertEquals(ShizukuSupervisorPlan.Outcome.FINISHED, plan.outcome(0, fin, false))
