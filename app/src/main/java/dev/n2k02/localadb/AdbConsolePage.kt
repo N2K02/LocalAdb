@@ -257,7 +257,7 @@ internal fun AdbConsolePage(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, DashboardTone.INFO.accent.copy(alpha = 0.48f)),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -272,7 +272,7 @@ internal fun AdbConsolePage(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(Icons.Rounded.Terminal, contentDescription = null,
-                            modifier = Modifier.size(18.dp), tint = DashboardTone.INFO.accent)
+                            modifier = Modifier.size(18.dp), tint = DashboardTone.INFO.uiAccent)
                         Text("Run", style = MaterialTheme.typography.titleSmall)
                         ModernStatusChip(if (status.connected) "Ready" else "Offline",
                             if (status.connected) DashboardTone.GOOD else DashboardTone.ERROR,
@@ -358,8 +358,8 @@ internal fun AdbConsolePage(
                         Icon(if (console.running) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                             contentDescription = if (console.running) "Stop command"
                                 else "Execute command",
-                            tint = if (console.running) DashboardTone.ERROR.accent
-                                else DashboardTone.GOOD.accent)
+                            tint = if (console.running) DashboardTone.ERROR.uiAccent
+                                else DashboardTone.GOOD.uiAccent)
                     }
                     IconButton(onClick = { paste() }, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Rounded.ContentPaste,
@@ -383,7 +383,7 @@ internal fun AdbConsolePage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null,
-                            tint = DashboardTone.INFO.accent,
+                            tint = DashboardTone.INFO.uiAccent,
                             modifier = Modifier.size(18.dp))
                         Text(if (completions.first().kind == CompletionKind.SMART) "Smart suggestion"
                             else "Autocomplete", style = MaterialTheme.typography.titleSmall,
@@ -422,9 +422,9 @@ internal fun AdbConsolePage(
                                         },
                                         contentDescription = null,
                                         tint = when (candidate.kind) {
-                                            CompletionKind.PACKAGE -> DashboardTone.GOOD.accent
-                                            CompletionKind.PERMISSION -> DashboardTone.WARN.accent
-                                            else -> DashboardTone.INFO.accent
+                                            CompletionKind.PACKAGE -> DashboardTone.GOOD.uiAccent
+                                            CompletionKind.PERMISSION -> DashboardTone.WARN.uiAccent
+                                            else -> DashboardTone.INFO.uiAccent
                                         },
                                         modifier = Modifier.size(17.dp)
                                     )
@@ -509,7 +509,7 @@ internal fun AdbConsolePage(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         Icon(Icons.Rounded.Terminal, contentDescription = null,
-                            tint = DashboardTone.INFO.accent,
+                            tint = DashboardTone.INFO.uiAccent,
                             modifier = Modifier.size(36.dp))
                         Text(if (console.entries.isEmpty()) "Command output"
                             else "No matching output",
@@ -542,14 +542,14 @@ internal fun AdbConsolePage(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, tone.accent.copy(alpha = 0.50f)),
+                        border = BorderStroke(1.dp, tone.uiAccent.copy(alpha = 0.50f)),
                     ) {
                         Column(Modifier.fillMaxWidth().padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Icon(Icons.Rounded.Terminal, contentDescription = null,
-                                    tint = DashboardTone.INFO.accent,
+                                    tint = DashboardTone.INFO.uiAccent,
                                     modifier = Modifier.size(16.dp))
                                 Column(Modifier.weight(1f).clickable {
                                     expandedEntry = if (expanded) null else entry
@@ -567,7 +567,7 @@ internal fun AdbConsolePage(
                                                 else -> "Unknown exit"
                                             },
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = tone.accent)
+                                            color = tone.uiAccent)
                                         Text(entry.durationMs.toString() + " ms" +
                                             (if (entry.truncated) " · truncated" else ""),
                                             style = MaterialTheme.typography.labelSmall,
@@ -620,7 +620,7 @@ internal fun AdbConsolePage(
                                     Row(verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null,
-                                            tint = DashboardTone.INFO.accent, modifier = Modifier.size(18.dp))
+                                            tint = DashboardTone.INFO.uiAccent, modifier = Modifier.size(18.dp))
                                         Text(advice.text, modifier = Modifier.weight(1f),
                                             style = MaterialTheme.typography.bodySmall)
                                         advice.fix?.let { fix ->

@@ -1,6 +1,8 @@
 package dev.n2k02.localadb
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -132,7 +134,7 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
                 NavigationBarItem(
                     selected = page == Page.HOME,
                     onClick = { selectMainTab(Page.HOME) },
@@ -243,11 +245,11 @@ private fun HomePage(modifier: Modifier) {
 
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         ModernPanel(Modifier.fillMaxWidth(), DashboardTone.INFO, compact = true) {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModernSectionHeader(
                     title = "ADB connection", icon = Icons.Rounded.Wifi,
                     tone = DashboardTone.INFO,
@@ -287,7 +289,10 @@ private fun HomePage(modifier: Modifier) {
         AdbHomeSetupCard()
 
         ModernPanel(Modifier.fillMaxWidth(), DashboardTone.INFO, compact = true) {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(
+                modifier = Modifier.animateContentSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 ModernSectionHeader(
                     title = "Shizuku server", icon = Icons.Rounded.Security,
                     tone = DashboardTone.INFO,
@@ -308,7 +313,9 @@ private fun HomePage(modifier: Modifier) {
                     compact = true,
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth().clickable { shizukuExpanded = !shizukuExpanded },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable { shizukuExpanded = !shizukuExpanded }
+                        .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.End
                 ) {
@@ -492,7 +499,7 @@ private fun HomePage(modifier: Modifier) {
         }
 
         ModernPanel(Modifier.fillMaxWidth(), DashboardTone.GOOD, compact = true) {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModernSectionHeader(
                     title = "Android permissions",
                     subtitle = DashboardPresentation.permissionSummary(
@@ -539,8 +546,8 @@ private fun HomePage(modifier: Modifier) {
                         LinearProgressIndicator(
                             progress = { coverage },
                             modifier = Modifier.fillMaxWidth(),
-                            color = if (coverage == 1f) DashboardTone.GOOD.accent
-                                else DashboardTone.WARN.accent
+                            color = if (coverage == 1f) DashboardTone.GOOD.uiAccent
+                                else DashboardTone.WARN.uiAccent
                         )
                     }
                 }
@@ -558,28 +565,49 @@ private fun SettingsPage(modifier: Modifier, hasUpdate: Boolean, onNavigate: (Pa
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("General", style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+        Text("General", style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+        Surface(shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column {
         ListItem(
             headlineContent = { Text("ADB connection") },
             supportingContent = { Text("Pairing, verified shell, automatic recovery and TCP/5555") },
             leadingContent = { Icon(Icons.Rounded.Wifi, contentDescription = null) },
+            trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             modifier = Modifier.clickable { onNavigate(Page.ADB_CONNECTION) })
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant)
         ListItem(
             headlineContent = { Text("Start on boot") },
             supportingContent = { Text(StartupText.row(
                 AdbSettings.get(LocalContext.current, AdbSettings.Option.START_ON_BOOT))) },
             leadingContent = { Icon(Icons.Rounded.RestartAlt, contentDescription = null) },
+            trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             modifier = Modifier.clickable { onNavigate(Page.STARTUP) })
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            }
+        }
+        Text("App", style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+        Surface(shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow) {
         ListItem(
             headlineContent = { Text("Updates") },
             supportingContent = { Text(if (hasUpdate) "An update is available" else "Version and release channels") },
             leadingContent = { Icon(Icons.Rounded.SystemUpdate, contentDescription = null) },
             trailingContent = {
-                if (hasUpdate) N2K02UpdateBadge(LiveUpdater.controller.status.collectAsState().value)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (hasUpdate) N2K02UpdateBadge(LiveUpdater.controller.status.collectAsState().value)
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                }
             },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             modifier = Modifier.clickable { onNavigate(Page.UPDATES) })
+        }
     }
 }
 

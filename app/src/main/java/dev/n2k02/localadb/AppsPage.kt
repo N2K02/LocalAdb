@@ -122,7 +122,7 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, DashboardTone.INFO.accent.copy(alpha = 0.47f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(11.dp),
@@ -232,7 +232,7 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                             modifier = Modifier.size(36.dp),
                             enabled = !loading && changing == null && shizukuChanging == null) {
                             Icon(Icons.Rounded.Refresh, contentDescription = "Refresh apps",
-                                tint = DashboardTone.INFO.accent)
+                                tint = DashboardTone.INFO.uiAccent)
                         }
                     }
                     Text(numberOfClients.toString() + " Shizuku clients · " +
