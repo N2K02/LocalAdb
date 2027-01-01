@@ -5,12 +5,12 @@ import struct
 import sys
 import zipfile
 
-# Exact individual ELF digests from immutable reviewed Maven AAR 0.1.0-exp-9caa17b8470c.
+# Exact individual ELF digests from immutable reviewed Maven AAR 0.1.0-exp-c99288d07829.
 ELFS = {
-    "arm64-v8a": (2, 183, "e27b67d24296540832d4410d97b60262f14466e71cea68bf84647b7e2251f223"),
-    "armeabi-v7a": (1, 40, "7255f596a0d8331da85ad5b3715b1e2ef7a4fe8060518ade09474edbf6a6b710"),
-    "x86": (1, 3, "57bcffc39456dd400a26bc296ee9a9ee63dbf38d8d19ade89b305746a0723516"),
-    "x86_64": (2, 62, "79d73e8129d482ecaae19e1df1a947d4b9ee2293c8897b2f0fa88f66c2e8c6cb"),
+    "arm64-v8a": (2, 183, "5eb81d11376868187a35a387e3cb353f22fedeb7020b9df07f4f3211af11a68c"),
+    "armeabi-v7a": (1, 40, "ff558685bdb4388100747e0c6c0a85884987f97c2110fbb849a11e934c667c67"),
+    "x86": (1, 3, "e2f4d6a5ed975e0fff3c08a6ee47d10ba8f8d77f439e37a01c485f32daefe13c"),
+    "x86_64": (2, 62, "058ab10d07520913adce0c834439e607118696edc3f2472acc422e7f20d0b48e"),
 }
 
 def verify(path, expected):
