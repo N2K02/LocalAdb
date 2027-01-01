@@ -142,7 +142,7 @@ class AdaptiveFailureBudgetTest {
             File("app/src/main/java/dev/n2k02/localadb")).first { it.isDirectory }
         val manager = path.resolve("NativeShizukuManager.kt").readText()
         val engine = path.resolve("AdbEngine.kt").readText()
-        assertTrue(manager.contains("if (ready) failureBudget.verifiedReady()"))
+        assertTrue(manager.contains("if (ready && !manuallyStopped(context) && !state.value.stopping) failureBudget.verifiedReady()"))
         assertTrue(manager.contains("if (recovery.integrityBlocked) return"))
         assertFalse(manager.contains("if (recovery.integrityBlocked || recovery.launchUncertain) return"))
         val start = manager.substringAfter("private suspend fun startLocked(")
@@ -150,7 +150,9 @@ class AdaptiveFailureBudgetTest {
             0 until start.indexOf("ShizukuSupervisorPlan.prepareDirectories"))
         assertTrue(start.indexOf("saveSupervisorGeneration(app, generation)") <
             start.indexOf("uncertainLaunch = true", start.indexOf("saveSupervisorGeneration(app, generation)")))
-        assertTrue(manager.contains("if (automaticRecovery) failureBudget.confirmedStopped()"))
+        val stop = manager.substringAfter("private suspend fun stopLocked(").substringBefore("private suspend fun startLocked(")
+        val confirmed = stop.substringAfter("if (ready || !cancellationConfirmed)").substringAfter("} else {")
+        assertTrue(confirmed.indexOf("saveSupervisorGeneration(context, null)") in 0 until confirmed.indexOf("failureBudget.confirmedStopped()"))
         assertTrue(manager.contains("if (!wanted && recovery.integrityBlocked) return"))
         assertTrue(manager.contains("failedAttempts = recovery.failures"))
         assertTrue(manager.contains("failureBudget.explicitRetry()"))
