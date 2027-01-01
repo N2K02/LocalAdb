@@ -18,3 +18,5 @@ gradle/wrapper/gradle-wrapper.jar
 
 /native/shizuku-lifecycle/target/
 /scripts/__pycache__/
+
+/native/shizuku-supervisor/target/

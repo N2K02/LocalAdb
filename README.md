@@ -89,8 +89,12 @@ Home shows which lifecycle policy actually ran, the current server engine,
 and measured start duration when available. No new privilege or permission
 surface is introduced. The next permission-observation stage checks exact
 UID-scoped grant readback and the current package/signing identity before an
-explicit change; shared or unverified identities remain blocked. No new
-privileged operation is introduced. See [native migration and parity gates](docs/SHIZUKU_RUST_MIGRATION.md).
+explicit change; shared or unverified identities remain blocked. The original
+Rust shell-side launch supervisor now checks exact owned payloads and bounds
+one-use generation launch/cancellation, while retaining the unmodified
+Shizuku-Next compatibility executor and actual verified Binder authority.
+No replacement server, manager namespace, privilege or permission endpoint
+is introduced. See [native migration and parity gates](docs/SHIZUKU_RUST_MIGRATION.md).
 
 After LocalAdb verifies a live shell UID 2000 it:
 
@@ -101,17 +105,16 @@ After LocalAdb verifies a live shell UID 2000 it:
    **read-only seekable file descriptor** from a UID-2000-restricted
    ContentProvider, avoiding a long-lived streaming pipe that could stall
    shell extraction. Only the same verified shell may read the payload.
-4. Checks the exact SHA-256 on the device, extracts Shizuku-Next's own
-   **native starter** from that verified APK for the device ABI, then runs
-   the starter **as a foreground ADB shell command**. As in Shizuku-Next,
-   the native starter forks and detaches the Java server itself. LocalAdb
-   confirms the starter's exit status instead of adding another background
-   shell job and swallowing startup errors.
-5. Selects the matching native ABI and extracts **librish.so** from the
-   checksum-verified APK into `lib/<native ABI>/librish.so` beside `base.apk`.
-   Shizuku-Next's Java server loads this JNI library during construction;
-   without it, the native starter can return success but the server dies
-   before the Binder handshake.
+4. Stages only exact own regular files using the signed supervisor and
+   per-ABI hashes of the bundled APK, original `libshizuku.so` and `librish.so`.
+   The Rust launch supervisor verifies the files/owner and original checksum
+   again from open descriptors, then invokes only the pinned existing Next
+   starter. The upstream executor retains Android/ART process setup and
+   detachment. A bounded one-use launch generation and matching cancellation
+   acknowledgement prevent overlapping or stale supervisor starts.
+5. The matching `lib/<native ABI>/librish.so` beside `base.apk` remains the
+   original checksum-verified dependency required by the existing Java
+   server. The supervisor is not a replacement for that server or Rish.
 6. Waits for a **verified live Binder under UID 2000**; a successful shell
    command by itself never counts as Shizuku readiness.
 7. Uses server permission flags for Shizuku grant/revoke and explicit approval
@@ -122,13 +125,15 @@ both `libshizuku.so` and `librish.so` for every supported ABI it ships. CI
 checks the JNI entries and ELF magic bytes before building. LocalAdb installs
 the required arm64 library as
 `/data/local/tmp/dev.n2k02.localadb-shizuku/lib/arm64/librish.so`
-before launching the native starter, and reports an error immediately if
-the copy fails or if the server process exits during starter execution.
+before launching the native starter, and reports a launch failure if any exact verified copy, generation or
+supervisor child completion fails.
 
 In **Home → Shizuku manager**, **Stop** attempts to shut down only this
 LocalAdb-owned server; it persists a manual-stop choice so the ADB watchdog
-does not immediately restart it. **Restart** clears that choice and
-performs a controlled stop/start. No external Shizuku manager is needed.
+does not immediately restart it. A matching native cancellation ack alone
+is not detached server stop proof: the existing Binder/owned-PID or new boot
+must confirm it. **Restart** clears that choice only through the controlled
+stop/start path; an unconfirmed old generation pauses new launch. No external Shizuku manager is needed.
 The verified ADB watchdog checks Shizuku health too, with a minimum 90-second
 retry interval to avoid reconnect loops. While LocalAdb is closed, Android
 freezes its process soon after a job ends, so every background job stays in

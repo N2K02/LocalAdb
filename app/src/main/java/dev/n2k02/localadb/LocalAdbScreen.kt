@@ -334,11 +334,17 @@ private fun HomePage(modifier: Modifier) {
                     style = MaterialTheme.typography.bodySmall)
                 Text(shizuku.lifecycleBackend, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (shizuku.supervisedStart) "Rust launch supervisor verified"
+                    else "Launch supervisor not yet observed", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(shizuku.startDurationMs?.let { "Last verified start: ${it} ms" }
                     ?: "Start duration unavailable", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (shizuku.integrityRetryBlocked) Text(
                     "Automatic retry paused after confirmed payload checksum mismatch. Restart to retry.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                else if (shizuku.launchRetryBlocked) Text(
+                    "Automatic retry paused after an unverified launch. Restart to recheck the old server first.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 else if (shizuku.recoveryFailures > 0) Text(
                     "Recent failed starts: " + shizuku.recoveryFailures + " · Adaptive retry",

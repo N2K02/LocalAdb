@@ -1,0 +1,117 @@
+package dev.n2k02.localadb
+
+/** Fixed, original LocalADB payload preparation and result contract. The
+ * shared authenticated ADB transport and Android owner are still authority.
+ * No generic command, pathname, package or process input is accepted. */
+internal object ShizukuSupervisorPlan {
+    const val PACKAGE = "dev.n2k02.localadb"
+    const val ROOT = "/data/local/tmp/dev.n2k02.localadb-shizuku"
+    const val BINARY = "$ROOT/localadb-shizuku-supervisor"
+    const val TIMEOUT_MS = 75_000L
+    private val dollar = '$'
+    private val pinPattern = Regex("[0-9a-f]{64}")
+    enum class Payload(val endpoint: String, val mode: Int) {
+        BASE("embedded", 400), STARTER("starter", 700), RISH("rish", 644), SUPERVISOR("supervisor", 700),
+    }
+    data class Pins(val supervisor: String, val base: String, val starter: String, val rish: String) {
+        fun digest(payload: Payload) = when (payload) {
+            Payload.BASE -> base; Payload.STARTER -> starter; Payload.RISH -> rish; Payload.SUPERVISOR -> supervisor
+        }
+    }
+    fun parsePins(text: String): Pins {
+        require(text.length <= 512)
+        val lines = text.removeSuffix("\n").split('\n')
+        val labels = listOf("supervisor", "base", "starter", "rish")
+        require(lines.size == labels.size)
+        val hashes = labels.zip(lines).map { (label, line) ->
+            require(line.startsWith("$label="))
+            line.removePrefix("$label=").also { require(pinPattern.matches(it)) }
+        }
+        return Pins(hashes[0], hashes[1], hashes[2], hashes[3])
+    }
+    private fun shortAbi(abi: ShizukuNativeLibraries.Target): String {
+        require(ShizukuNativeLibraries.select(listOf(abi.apkAbi)) == abi)
+        return abi.serverAbi
+    }
+    private fun requireDirectory(path: String, root: Boolean): String {
+        val modes = if (root) "[ \"${dollar}mode\" = 700 ]" else "{ [ \"${dollar}mode\" = 700 ] || [ \"${dollar}mode\" = 755 ]; }"
+        return "test ! -L $path && { test -d $path || { umask 077; mkdir $path; }; } && " +
+            "test -d $path && test ! -L $path && [ \"${dollar}(stat -c %u $path)\" = 2000 ] && " +
+            "mode=${dollar}(stat -c %a $path) && $modes"
+    }
+    fun verifiedExistingRoot(): String = "( test -d $ROOT && test ! -L $ROOT && " +
+        "[ \"${dollar}(stat -c %u $ROOT)\" = 2000 ] && [ \"${dollar}(stat -c %a $ROOT)\" = 700 ] && " +
+        "echo localadb_owned_root )"
+    fun prepareDirectories(abi: ShizukuNativeLibraries.Target): String =
+        "( " + requireDirectory(ROOT, true) + " && " + requireDirectory("$ROOT/lib", false) + " && " +
+            requireDirectory("$ROOT/lib/${shortAbi(abi)}", false) + " && echo localadb_supervisor_dirs_ready )"
+    fun destination(payload: Payload, abi: ShizukuNativeLibraries.Target): String = when (payload) {
+        Payload.BASE -> "$ROOT/base.apk"
+        Payload.STARTER -> "$ROOT/libshizuku.so"
+        Payload.RISH -> "$ROOT/lib/${shortAbi(abi)}/librish.so"
+        Payload.SUPERVISOR -> BINARY
+    }
+    fun extract(payload: Payload, abi: ShizukuNativeLibraries.Target, pins: Pins): String {
+        val dest = destination(payload, abi)
+        val parent = if (payload == Payload.RISH) "$ROOT/lib/${shortAbi(abi)}" else ROOT
+        val expected = pins.digest(payload).also { require(pinPattern.matches(it)) }
+        // Only the exact verified own directory/files. Never truncate an
+        // existing link or foreign/non-regular destination. Atomic temp rename
+        // after verifying the digest; shell UID is still a shared OS identity.
+        val ensureDestination = "test ! -L $dest && { test ! -e $dest || { test -f $dest && " +
+            "[ \"${dollar}(stat -c %u $dest)\" = 2000 ] && [ \"${dollar}(stat -c %h $dest)\" = 1 ]; }; }"
+        return "( " + requireDirectory(ROOT, true) + " && " +
+            (if (payload == Payload.RISH) requireDirectory("$ROOT/lib", false) + " && " + requireDirectory(parent, false) + " && " else "") +
+            "$ensureDestination && tmp=${dollar}(mktemp $parent/.localadb-stage.XXXXXXXX) && " +
+            "trap 'rm -f \"${dollar}tmp\"' EXIT && test -f \"${dollar}tmp\" && test ! -L \"${dollar}tmp\" && " +
+            "content read --uri content://$PACKAGE.embedded-shizuku/${payload.endpoint} > \"${dollar}tmp\" && " +
+            "test -s \"${dollar}tmp\" && chmod ${payload.mode} \"${dollar}tmp\" && " +
+            "actual=${dollar}(sha256sum \"${dollar}tmp\") && [ \"${dollar}{actual%% *}\" = $expected ] && " +
+            "$ensureDestination && mv -f \"${dollar}tmp\" $dest && sha256sum $dest )"
+    }
+    private val generationPattern = Regex("[0-9a-f]{32}")
+    fun validGeneration(value: String): Boolean = generationPattern.matches(value)
+    enum class Operation(val arg: String, val marker: String) {
+        PREPARE("--prepare", "localadb_supervisor:prepared"),
+        LAUNCH("--launch", "localadb_supervisor:starter_finished"),
+        CANCEL("--cancel", "localadb_supervisor:cancel_acknowledged_idle"),
+    }
+    fun command(operation: Operation, generation: String): String {
+        require(validGeneration(generation))
+        return "$BINARY ${operation.arg} $generation"
+    }
+    fun acknowledged(operation: Operation, exit: Int, output: String, truncated: Boolean): Boolean =
+        !truncated && exit == 0 && output.length <= 256 && output.trim() == operation.marker
+    enum class CancelProof { IDLE, MAY_HAVE_STARTED, UNCONFIRMED }
+    fun cancelProof(exit: Int, output: String, truncated: Boolean): CancelProof {
+        if (truncated || exit != 0 || output.length > 256) return CancelProof.UNCONFIRMED
+        return when (output.trim()) {
+            "localadb_supervisor:cancel_acknowledged_idle" -> CancelProof.IDLE
+            "localadb_supervisor:cancel_acknowledged_started" -> CancelProof.MAY_HAVE_STARTED
+            else -> CancelProof.UNCONFIRMED
+        }
+    }
+    fun stoppedProof(cancel: CancelProof, earlierBinder: Boolean, currentBinder: Boolean,
+                     earlierBoot: Int, currentBoot: Int, ownedPidStopped: Boolean): Boolean {
+        if (currentBinder) return false
+        return when (cancel) {
+            CancelProof.IDLE -> true
+            CancelProof.UNCONFIRMED -> false
+            CancelProof.MAY_HAVE_STARTED -> earlierBinder || ownedPidStopped ||
+                (earlierBoot >= 0 && currentBoot > earlierBoot)
+        }
+    }
+    fun digestCommand(): String = "( test -f $BINARY && test ! -L $BINARY && " +
+        "[ \"${dollar}(stat -c %u $BINARY)\" = 2000 ] && [ \"${dollar}(stat -c %a $BINARY)\" = 700 ] && " +
+        "[ \"${dollar}(stat -c %h $BINARY)\" = 1 ] && sha256sum $BINARY )"
+    enum class Outcome { FINISHED, INTEGRITY, OWNERSHIP, UNCERTAIN }
+    fun outcome(exit: Int, output: String, truncated: Boolean): Outcome {
+        if (truncated || output.length > 256) return Outcome.UNCERTAIN
+        return when (output.trim()) {
+            "localadb_supervisor:starter_finished" -> if (exit == 0) Outcome.FINISHED else Outcome.UNCERTAIN
+            "localadb_supervisor:integrity" -> if (exit != 0) Outcome.INTEGRITY else Outcome.UNCERTAIN
+            "localadb_supervisor:ownership" -> if (exit != 0) Outcome.OWNERSHIP else Outcome.UNCERTAIN
+            else -> Outcome.UNCERTAIN
+        }
+    }
+}

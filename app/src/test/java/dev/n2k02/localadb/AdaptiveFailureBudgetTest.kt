@@ -59,6 +59,19 @@ class AdaptiveFailureBudgetTest {
             observe("$expected $payload\n$wrong $payload"))
     }
 
+    @Test fun ambiguousLaunchRequiresExplicitRestartOrVerifiedBinder() {
+        val budget = AdaptiveFailureBudget()
+        budget.failed(5, false, true)
+        assertTrue(budget.snapshot().launchUncertain)
+        budget.explicitRetry()
+        assertTrue(budget.snapshot().launchUncertain)
+        budget.explicitRetry(afterStop = true)
+        assertFalse(budget.snapshot().launchUncertain)
+        budget.failed(6, false, true)
+        budget.verifiedReady()
+        assertFalse(budget.snapshot().launchUncertain)
+    }
+
     @Test fun oneHourPersistentFailureSimulationCountsAttemptsAndHelperPolls() {
         data class Count(val wakes: Int, val attempts: Int)
         fun run(adaptive: Boolean): Count {
@@ -101,12 +114,12 @@ class AdaptiveFailureBudgetTest {
         val manager = path.resolve("NativeShizukuManager.kt").readText()
         val engine = path.resolve("AdbEngine.kt").readText()
         assertTrue(manager.contains("if (ready) failureBudget.verifiedReady()"))
-        assertTrue(manager.contains("if (recovery.integrityBlocked) return"))
-        assertTrue(manager.contains("if (!wanted && failureBudget.snapshot().integrityBlocked) return"))
+        assertTrue(manager.contains("if (recovery.integrityBlocked || recovery.launchUncertain) return"))
+        assertTrue(manager.contains("if (!wanted && recovery.integrityBlocked) return"))
         assertTrue(manager.contains("failedAttempts = recovery.failures"))
         assertTrue(manager.contains("failureBudget.explicitRetry()"))
         assertTrue(manager.contains("if (verifiedShell && AdbEngine.status.value.connected"))
-        assertTrue(manager.contains("check(digestReadback == AdaptiveFailureBudget.Companion.DigestReadback.VERIFIED)"))
+        assertTrue(manager.contains("if (readback != AdaptiveFailureBudget.Companion.DigestReadback.VERIFIED)"))
         assertTrue(engine.contains("if (watching) NativeShizukuManager.maybeRecover(app)"))
         assertTrue(engine.contains("else NativeShizukuManager.refresh(app)"))
         assertTrue(engine.contains("NativeShizukuManager.adaptiveCheckPace(app, wait, watching)"))

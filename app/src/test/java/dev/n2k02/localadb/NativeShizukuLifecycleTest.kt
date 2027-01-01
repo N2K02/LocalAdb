@@ -65,7 +65,7 @@ class NativeShizukuLifecycleTest {
         assertTrue(binder.contains("NativeShizukuLifecycle.binderVerified"))
         val start = controller.substringAfter("private suspend fun startLocked(").substringBefore("private suspend fun readFailureDiagnostics")
         assertTrue(start.indexOf("ensureValidOwnership(app)") < start.indexOf("AdbTransport.exec(\"id -u\", 3_000)"))
-        assertTrue(start.indexOf("AdbTransport.exec(\"id -u\", 3_000)") < start.indexOf("val extraction"))
+        assertTrue(start.indexOf("AdbTransport.exec(\"id -u\", 3_000)") in 0 until start.indexOf("ShizukuSupervisorPlan.prepareDirectories"))
         assertTrue(start.contains("SERVER_SHA256"))
         assertTrue(start.contains("if (binderReady(app))"))
         val grant = controller.substringAfter("suspend fun changeGrant(").substringBefore("fun resumeAfterQuit(")

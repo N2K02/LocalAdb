@@ -12,6 +12,7 @@ val appVersionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull()
 val appVersionSuffix = (findProperty("appVersionSuffix") as String?) ?: ""
 
 val generatedShizukuPolicy = layout.buildDirectory.dir("generated/shizuku-policy-jni")
+val generatedSupervisorAssets = layout.buildDirectory.dir("generated/shizuku-supervisor-assets")
 
 android {
     namespace = "dev.n2k02.localadb"
@@ -40,6 +41,7 @@ android {
     // Regular NetworkCore transitive native library ships exactly as verified.
     packaging.jniLibs.keepDebugSymbols += "**/libn2k02_network_jni.so"
     sourceSets.getByName("main").jniLibs.srcDir(generatedShizukuPolicy.get().asFile)
+    sourceSets.getByName("main").assets.srcDir(generatedSupervisorAssets.get().asFile)
 
     buildFeatures { compose = true; buildConfig = true; aidl = true }
     compileOptions {
@@ -193,6 +195,23 @@ val buildShizukuLifecycle = tasks.register<Exec>("buildShizukuLifecycle") {
 }
 tasks.matching { it.name == "preBuild" || it.name.endsWith("JniLibFolders") }.configureEach {
     dependsOn(buildShizukuLifecycle)
+}
+// Signed original Rust supervisor executables and exact per-ABI digests.
+val buildShizukuSupervisor = tasks.register<Exec>("buildShizukuSupervisor") {
+    group = "build setup"
+    dependsOn(prepareEmbeddedShizuku)
+    workingDir = rootProject.projectDir
+    commandLine("bash", "scripts/build-shizuku-supervisor.sh", generatedSupervisorAssets.get().asFile.absolutePath)
+    inputs.dir(rootProject.file("native/shizuku-supervisor/src"))
+    inputs.files(rootProject.file("native/shizuku-supervisor/Cargo.toml"),
+        rootProject.file("native/shizuku-supervisor/Cargo.lock"),
+        rootProject.file("scripts/build-shizuku-supervisor.sh"),
+        rootProject.file("scripts/verify-shizuku-supervisor.py"),
+        layout.projectDirectory.file("src/main/assets/embedded-shizuku-server.apk"))
+    outputs.dir(generatedSupervisorAssets)
+}
+tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.endsWith("Assets")) }.configureEach {
+    dependsOn(buildShizukuSupervisor)
 }
 providers.gradleProperty("shizukuHostNativeDir").orNull?.let { directory ->
     tasks.withType<Test>().configureEach {

@@ -31,10 +31,13 @@ class NativeShizukuManagerTest {
             "src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt"
         ).readText()
         assertTrue(launcher.contains("id -u"))
-        assertTrue(launcher.contains("sha256sum"))
+        val plan = java.io.File("src/main/java/dev/n2k02/localadb/ShizukuSupervisorPlan.kt").readText()
+        val rust = java.io.File("../native/shizuku-supervisor/src/lib.rs").readText()
+        assertTrue(plan.contains("sha256sum"))
         assertTrue(launcher.contains("SERVER_SHA256"))
-        assertTrue(launcher.contains("libshizuku.so"))
-        assertTrue(launcher.contains("--apk="))
+        assertTrue(rust.contains("libshizuku.so"))
+        assertTrue(rust.contains("--apk=/data/local/tmp/dev.n2k02.localadb-shizuku/base.apk"))
+        assertTrue(launcher.contains("ShizukuSupervisorPlan.Operation.LAUNCH"))
         assertTrue(launcher.contains("Shizuku.pingBinder()"))
     }
 

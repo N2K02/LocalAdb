@@ -44,7 +44,7 @@ class ShizukuPayloadProvider : ContentProvider() {
         }
         val requested = uri.pathSegments.singleOrNull()
             ?: throw FileNotFoundException("Missing Shizuku payload name")
-        if (mode != "r" || requested !in setOf("embedded", "starter", "rish")) {
+        if (mode != "r" || requested !in setOf("embedded", "starter", "rish", "supervisor")) {
             throw FileNotFoundException("Unsupported Shizuku payload request")
         }
         val app = context ?: throw FileNotFoundException("LocalAdb is unavailable")
@@ -62,12 +62,16 @@ class ShizukuPayloadProvider : ContentProvider() {
                 if (requested != "embedded" &&
                     (requested !in preparedNative || !target.isFile)) {
                     val libraries = ShizukuNativeLibraries.select(Build.SUPPORTED_ABIS.toList())
-                    val entryName = when (requested) {
-                        "starter" -> libraries.starterEntry
-                        "rish" -> libraries.rishEntry
-                        else -> error("Unsupported native payload")
+                    if (requested == "supervisor") {
+                        ShizukuSupervisorAssets.writeChecked(app, libraries, target)
+                    } else {
+                        val entryName = when (requested) {
+                            "starter" -> libraries.starterEntry
+                            "rish" -> libraries.rishEntry
+                            else -> error("Unsupported native payload")
+                        }
+                        extractNative(apkFile, entryName, target)
                     }
-                    extractNative(apkFile, entryName, target)
                     preparedNative.add(requested)
                 }
             }

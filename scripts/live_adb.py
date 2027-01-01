@@ -6,7 +6,7 @@ import time
 
 import ui_tour as ui
 from live_permission import exercise_permissions
-from live_adb_tools import PKG, fail, labels, server, shows, until
+from live_adb_tools import PKG, fail, labels, server, server_pid, shows, until
 
 def run(command):
     clear = ui.find("Clear command")
@@ -46,6 +46,19 @@ until("Shizuku starts by itself after ADB is verified", server, 60)
 
 ui.adb("shell", "input", "keyevent", "KEYCODE_BACK")
 ui.tap(ui.wait_for("Home"))
+# Cold-start/UI-tour may already have started the server in a prior process.
+# Require a genuine observed supervisor start in this process using the
+# app's ordinary verified Restart, not an optimistic existing Binder label.
+expand = ui.wait_for("Expand Shizuku server", 5)
+if expand is not None:
+    ui.tap(expand)
+if not shows("Rust launch supervisor verified")():
+    restart = ui.wait_for("Restart", 15)
+    if restart is None:
+        fail("ordinary Shizuku Restart control unavailable")
+    ui.tap(restart)
+    until("verified native supervisor and Binder after real Restart",
+          shows("Rust launch supervisor verified"), 120)
 exercise_permissions()
 expand = ui.wait_for("Expand Shizuku server", 5)
 if expand is not None:
@@ -55,6 +68,15 @@ if expand is not None:
 until("Rust lifecycle policy used inside the real LocalADB controller",
       shows("Rust lifecycle policy"), 20)
 until("existing bundled server still used", shows("Server engine: bundled Shizuku-Next"), 20)
+until("actual Rust shell supervisor verified a real launch", shows("Rust launch supervisor verified"), 20)
+root = "/data/local/tmp/dev.n2k02.localadb-shizuku"
+exe = root + "/localadb-shizuku-supervisor"
+pid = server_pid()
+unsupported = ui.adb("shell", exe + " forbidden-argument", check=False).strip()
+if unsupported != "localadb_supervisor:unsupported" or not pid or server_pid() != pid:
+    fail("malformed supervisor invocation affected real server")
+print("OK: malformed native supervisor invocation rejected, live server unchanged", flush=True)
+
 row = None
 for _ in range(6):
     row = ui.find("Shizuku start / stop intents")
@@ -85,6 +107,26 @@ if not token:
 
 broadcast("STOP", token)
 until("an automation STOP stops Shizuku", lambda: not server(), 40)
+# No server or external process is running here. Tamper only the dedicated
+# emulator's own fixed shell payload, restore the exact original immediately.
+original = root + "/libshizuku.so"
+backup = root + "/.localadb-smoke-starter-backup"
+ui.adb("shell", "test ! -e " + backup + " && mv " + original + " " + backup)
+try:
+    ui.adb("shell", "printf synthetic-invalid-starter > " + original + " && chmod 700 " + original)
+    synthetic_generation = "1" * 32
+    prepared = ui.adb("shell", exe + " --prepare " + synthetic_generation, check=False).strip()
+    if prepared != "localadb_supervisor:prepared":
+        fail("disposable supervisor generation could not be prepared")
+    rejected = ui.adb("shell", exe + " --launch " + synthetic_generation, check=False).strip()
+    if rejected != "localadb_supervisor:integrity" or server():
+        fail("wrong exact payload was not rejected before starting the existing executor")
+    print("OK: actual Rust supervisor rejected modified starter before launch", flush=True)
+finally:
+    ui.adb("shell", "rm -f " + original + " && mv " + backup + " " + original)
+    cancelled = ui.adb("shell", exe + " --cancel " + ("1" * 32), check=False).strip()
+    if cancelled != "localadb_supervisor:cancel_acknowledged_idle":
+        fail("disposable malformed generation cancellation could not be acknowledged")
 ui.adb("shell", "am", "force-stop", PKG)
 broadcast("START", "0" * 64)
 time.sleep(5)

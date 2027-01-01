@@ -5,15 +5,16 @@ import java.util.concurrent.atomic.AtomicReference
 /** Process-local scheduling state only. No authorization or persistent grant. */
 internal class AdaptiveFailureBudget {
     data class Snapshot(val failures: Int = 0, val lastFailureMs: Long = -1,
-                        val integrityBlocked: Boolean = false)
+                        val integrityBlocked: Boolean = false, val launchUncertain: Boolean = false)
     private val empty = Snapshot()
     private val state = AtomicReference(empty)
 
     fun snapshot(): Snapshot = state.get()
 
-    fun failed(nowMs: Long, confirmedIntegrityMismatch: Boolean) {
+    fun failed(nowMs: Long, confirmedIntegrityMismatch: Boolean, launchUncertain: Boolean = false) {
         state.updateAndGet { old -> Snapshot((old.failures + 1).coerceAtMost(8),
-            nowMs.coerceAtLeast(0), old.integrityBlocked || confirmedIntegrityMismatch) }
+            nowMs.coerceAtLeast(0), old.integrityBlocked || confirmedIntegrityMismatch,
+            old.launchUncertain || launchUncertain) }
     }
 
     /** Only actual verified Binder readiness resets the cumulative penalty. */
@@ -23,8 +24,9 @@ internal class AdaptiveFailureBudget {
 
     /** Explicit user action bypasses the integrity stop, not the accumulated
      * automatic penalty. The existing checksum is still checked on retry. */
-    fun explicitRetry() {
-        state.updateAndGet { if (it.integrityBlocked) it.copy(integrityBlocked = false) else it }
+    fun explicitRetry(afterStop: Boolean = false) {
+        state.updateAndGet { old -> old.copy(integrityBlocked = false,
+            launchUncertain = old.launchUncertain && !afterStop) }
     }
 
     fun elapsedMs(nowMs: Long, lastAttemptMs: Long): Long {

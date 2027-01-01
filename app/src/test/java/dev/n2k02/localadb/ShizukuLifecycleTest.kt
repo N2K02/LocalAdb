@@ -54,9 +54,11 @@ class ShizukuLifecycleTest {
             .readText()
         // The upstream native starter configures hidden APIs and detaches
         // app_process, which direct LocalAdb launch previously skipped.
-        assertTrue(s.contains("libshizuku.so"))
-        assertTrue(s.contains("--apk="))
-        assertTrue(s.contains("localadb_starter_ready"))
+        val rust = java.io.File("../native/shizuku-supervisor/src/lib.rs").readText()
+        assertTrue(rust.contains("libshizuku.so"))
+        assertTrue(rust.contains("--apk=/data/local/tmp/dev.n2k02.localadb-shizuku/base.apk"))
+        assertTrue(s.contains("ShizukuSupervisorPlan.Operation.LAUNCH"))
+        assertTrue(s.contains("Outcome.FINISHED"))
         assertTrue(s.contains("starter.log"))
         assertTrue(s.contains("SERVER_SHA256"))
         assertTrue(s.contains("tail -n 30 "))
@@ -85,7 +87,7 @@ class ShizukuLifecycleTest {
         val provider = java.io.File(
             "src/main/java/dev/n2k02/localadb/ShizukuPayloadProvider.kt").readText()
         assertTrue(provider.contains("Binder.getCallingUid() != Process.SHELL_UID"))
-        assertTrue(provider.contains("setOf(\"embedded\", \"starter\", \"rish\")"))
+        assertTrue(provider.contains("setOf(\"embedded\", \"starter\", \"rish\", \"supervisor\")"))
         assertTrue(provider.contains("ZipInputStream"))
         assertTrue(provider.contains("ShizukuNativeLibraries.select(Build.SUPPORTED_ABIS.toList())"))
         val mapping = java.io.File(
@@ -97,9 +99,11 @@ class ShizukuLifecycleTest {
     @Test fun upstreamStarterMustNotBeBackgroundedTwice() {
         val s = java.io.File(
             "src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt").readText()
-        assertTrue(s.contains("localadb_starter_exit:"))
-        assertTrue(s.contains("localadb_starter_exit:0"))
-        assertTrue(s.contains("val startupOutput = AdbTransport.exec(command, 20_000)"))
+        assertTrue(s.contains("ShizukuSupervisorPlan.command(ShizukuSupervisorPlan.Operation.LAUNCH"))
+        assertTrue(s.contains("ShizukuSupervisorPlan.outcome(result.exitCode, result.output, result.truncated)"))
+        assertTrue(s.contains("uncertainLaunch = true"))
+        assertTrue(s.contains("supervisedStart = true"))
+        assertFalse(s.contains("localadb_starter_exit:0"))
         assertTrue(s.contains("Waiting for Shizuku Binder ("))
         assertFalse(s.contains("echo \\$! > " + "dir + \"/starter.pid\""))
     }

@@ -198,6 +198,63 @@ Android ELF builds use 16KiB page alignment. Full Android manager compilation,
 signed minified emulator consent and physical parity still required; the
 existing Shizuku-Next server is not replaced.
 
+## Stage 5: original Rust shell-side launch supervisor
+
+The existing manager now prepares the signed four-ABI Rust supervisor using
+its existing ADB transport, manager ownership and fresh shell UID 2000 check.
+Four fixed own payload files are staged with a temporary regular file, no
+symlink/foreign owner destination, exact digest verification before move, and
+final exact digest readback. The existing read-only payload provider exposes
+only the checked-in/generated own assets to existing shell UID 2000. The Rust
+supervisor independently validates the fixed directory, owner/mode/regular
+file/link count, open descriptors, exact pinned APK/starter/Rish digests via
+Android's system checksum tool and final same inode/metadata before launching
+**only the original unmodified Next executor**. This is genuine shell-side
+Rust supervision, not yet replacement of the Next starter's Android/ART work
+or the actual server/protocol. It does not implement hidden API flags,
+namespace entry, cgroup changes, SELinux changes, root/system UID routes,
+user-service loading or another privileged endpoint. The exact original
+upstream source review (v14.0.31-next `c97dc7d` native starter) confirmed that
+those compatibility tasks are integrated with the pinned original executor.
+
+Only three fixed modes accept one validated 128-bit generation (32 lower-hex
+characters generated and stored in LocalADB before prepare); arbitrary paths,
+commands, PIDs and unknown parameters are rejected. The supervisor holds its
+own generation launch lock, claims each generation at most once, uses a
+separate exact generation cancellation marker, bounds child checksum and
+starter waits, and kills/reaps only its own child handle on timeout/cancel.
+The app requires the exact child completion marker and actual live verified
+Binder readiness before showing the Rust launch supervisor as observed.
+After process death/boot, a previous generation must be canceled and its old
+server stopped before a new payload launch. Old or mismatched generations
+cannot cancel new ones. Stop/Quit require the matching cancel acknowledgement;
+acknowledgement of a generation that may have spawned is not enough to claim
+the detached Next server stopped. The managed existing verified Binder exit,
+its already-recorded own PID's stop proof, or verified newer boot is required.
+An ambiguous/malformed/security outcome pauses automatic launch; no direct
+legacy fallback occurs after failure. Existing user Stop and explicit Restart
+are retained. If proof is unavailable, the UI states it is unconfirmed.
+
+Same-UID adversaries are not a separate security boundary: Android shell
+UID 2000 is shared, so path rechecks cannot make a malicious same-UID actor
+impossible, or turn the manager into a different OS identity. The system's
+existing authorized ADB/Binder/UI/SELinux restrictions remain authoritative.
+No direct replacement of the upstream starter is proposed until actual
+Android/client/hardware and namespace/licensing parity. The Rust std executable
+uses only pinned libc for public system constants/FFI; original implementation,
+no upstream starter code was copied. Added native size and launch/energy cost
+will be measured from exact APK/hardware, not inferred from Rust alone.
+
+The local tests exercise wrong/missing owner, symlink/FIFO/hardlink, path
+replacement, exact checksum output, one lock/one generation, stale replay,
+concurrent cancellation of harmless owned children, bounded timeout/reap,
+and separate idle-vs-may-spawn acknowledgements. The disposable signed emulator
+must observe the actual native marker + Binder, reject malformed arguments
+without affecting the existing server, stop through the existing UI/automation,
+reject a deliberately altered synthetic starter before spawn, restore original
+payload, and repeat the full real permission, updater, boot and Quit suite.
+No physical phone test or performance gain claimed yet.
+
 ## Compatibility and staged parity matrix
 
 | Area | Current stage | Required parity evidence and next phase |
@@ -206,7 +263,7 @@ existing Shizuku-Next server is not replaced.
 | Embedded server selection | Next only, original Rust policy | A distinct opt-in broker can be considered only after identity/licensing and protocol review. One verified running provider/engine only; no automatic fallback following security/identity failure. |
 | ADB pairing/TLS/JCA, USB/wireless, UID 2000 | Existing shared ADB core, unchanged | Physical authorization, wireless rejoin after boot/unlock/revoke; no implicit privilege upgrade. |
 | Lifecycle queue, retry/backoff, pending start, sticky Stop/Quit | Rust and parity guard; existing coroutine owner | Stress duplicate start, cancellation, late callback, crash/timeout, old-process ownership, no orphan/false-ready; benchmark actual launch/recovery. |
-| Server launcher, starter, process detachment | Pinned Next unchanged | Separate owned process validation and atomic integrity checks, explicit authorized start/stop, no PID-only or name-only process action; preserve platform restrictions. Test API26/28/29/31/34/35/37. |
+| Server launcher, starter, process detachment | Stage 5 original Rust shell-side supervisor, exact pinned Next compatibility executor unchanged | Separate owned process validation and atomic integrity checks, explicit authorized start/stop, no PID-only or name-only process action; preserve platform restrictions. Test API26/28/29/31/34/35/37. |
 | Main service Binder interface | Existing Next unchanged | Review pinned IShizukuService descriptor and method IDs, matching Parcel/wire semantics, callbacks and interface version. Use managed Java AIDL boundary for Android framework types; Rust typed policy inside confirmed boundary. Unknown/malformed or stale calls fail closed. |
 | Client attach, Binder listeners, request/check permission, UID/version/SELinux | Existing API/provider unchanged | Actual client SDK13.1.5 and intentional supported legacy clients, callback liveness, reconnect and permission revocation. Do not claim universal discovery or compatibility with hard-coded official manager identity. |
 | Manager-only operations (grant/revoke, flags, status, exit) | Stage 2 exact Rust flag decoding, fresh authority and short-lived signed package consent snapshot; existing server remains authority | Verify trusted ingress caller UID/package/signing, shared UID ambiguity, user/profile, package replacement/uninstall/reinstall, revocation during call; explicit consent only. No import of old grants to a new broker. |
