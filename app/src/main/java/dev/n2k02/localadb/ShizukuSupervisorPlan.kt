@@ -91,6 +91,7 @@ internal object ShizukuSupervisorPlan {
             else -> CancelProof.UNCONFIRMED
         }
     }
+    fun priorBoot(earlier: Int, current: Int): Boolean = earlier >= 0 && current > earlier
     fun stoppedProof(cancel: CancelProof, earlierBinder: Boolean, currentBinder: Boolean,
                      earlierBoot: Int, currentBoot: Int, ownedPidStopped: Boolean): Boolean {
         if (currentBinder) return false
@@ -98,7 +99,7 @@ internal object ShizukuSupervisorPlan {
             CancelProof.IDLE -> true
             CancelProof.UNCONFIRMED -> false
             CancelProof.MAY_HAVE_STARTED -> earlierBinder || ownedPidStopped ||
-                (earlierBoot >= 0 && currentBoot > earlierBoot)
+                priorBoot(earlierBoot,currentBoot)
         }
     }
     fun digestCommand(): String = "( test -f $BINARY && test ! -L $BINARY && " +

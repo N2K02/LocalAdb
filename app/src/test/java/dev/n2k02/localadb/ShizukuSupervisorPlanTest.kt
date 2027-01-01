@@ -53,6 +53,13 @@ class ShizukuSupervisorPlanTest {
         assertFalse(plan.acknowledged(ShizukuSupervisorPlan.Operation.CANCEL,0,"localadb_supervisor:starter_finished",false))
     }
 
+    @Test fun oldBootIsRecognizedOnlyWithKnownIncreasingBootCount() {
+        assertTrue(plan.priorBoot(10,11))
+        assertFalse(plan.priorBoot(10,10))
+        assertFalse(plan.priorBoot(-1,11))
+        assertFalse(plan.priorBoot(10,-1))
+        assertFalse(plan.priorBoot(11,10))
+    }
     @Test fun cancellationAckDoesNotClaimDetachedServerStopped() {
         val proof=ShizukuSupervisorPlan.CancelProof.MAY_HAVE_STARTED
         assertEquals(proof,plan.cancelProof(0,"localadb_supervisor:cancel_acknowledged_started",false))

@@ -352,17 +352,19 @@ private fun HomePage(modifier: Modifier) {
                 ModernSectionHeader(
                     title = "Shizuku server", icon = Icons.Rounded.Security,
                     tone = if (shizuku.serviceReady) DashboardTone.GOOD else DashboardTone.INFO,
-                    subtitle = if (shizuku.serviceReady) "Embedded Shizuku server · UID 2000"
+                    subtitle = if (shizuku.serviceReady && !shizuku.manuallyStopped && !shizuku.stopping) "Embedded Shizuku server · UID 2000"
                         else shizuku.message,
                     status = when {
                         shizuku.stopping -> "Stopping"
                         shizuku.starting -> "Starting"
+                        shizuku.manuallyStopped && (shizuku.serviceReady || shizuku.launchRetryBlocked) -> "Stop unverified"
                         shizuku.serviceReady -> "Ready"
                         shizuku.manuallyStopped -> "Stopped"
                         else -> "Offline"
                     },
                     statusTone = when {
                         shizuku.starting || shizuku.stopping -> DashboardTone.WARN
+                        shizuku.manuallyStopped && (shizuku.serviceReady || shizuku.launchRetryBlocked) -> DashboardTone.WARN
                         shizuku.serviceReady -> DashboardTone.GOOD
                         shizuku.manuallyStopped -> DashboardTone.NEUTRAL
                         else -> DashboardTone.ERROR
@@ -404,7 +406,8 @@ private fun HomePage(modifier: Modifier) {
                             contentColor = MaterialTheme.colorScheme.onErrorContainer),
                         onClick = { NativeShizukuManager.stop(context) },
                         enabled = !shizuku.stopping &&
-                            (connection.connected || shizuku.serviceReady || shizuku.starting)
+                            (connection.connected || shizuku.serviceReady || shizuku.starting) &&
+                            (!shizuku.manuallyStopped || shizuku.serviceReady || shizuku.launchRetryBlocked || shizuku.starting)
                     ) {
                         Icon(Icons.Rounded.Stop, contentDescription = null,
                             modifier = Modifier.size(16.dp))
@@ -472,7 +475,8 @@ private fun HomePage(modifier: Modifier) {
                     "Automatic retry paused after confirmed payload checksum mismatch. Restart to retry.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 else if (shizuku.launchRetryBlocked) Text(
-                    "Automatic retry paused after an unverified launch. Restart to recheck the old server first.",
+                    if (shizuku.manuallyStopped) "Shutdown not verified. Tap Stop to retry; automatic start is paused."
+                    else "Previous launch not verified. Restart to recheck the old server first.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 else if (shizuku.recoveryFailures > 0) Text(
                     "Recent failed starts: " + shizuku.recoveryFailures + " · Adaptive retry",

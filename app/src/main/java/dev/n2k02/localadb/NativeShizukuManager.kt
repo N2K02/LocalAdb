@@ -94,7 +94,7 @@ internal object NativeShizukuManager {
 
     private fun setManuallyStopped(context: Context, stopped: Boolean) {
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-            .edit().putBoolean(MANUAL_STOP, stopped).apply()
+            .edit().putBoolean(MANUAL_STOP, stopped).commit()
     }
 
     /** Process death must not lose a pending exact generation or reopen launch. */
@@ -149,7 +149,7 @@ internal object NativeShizukuManager {
     fun refresh(context: Context) {
         if (shuttingDown) return
         val ready = binderReady(context)
-        if (ready) failureBudget.verifiedReady()
+        if (ready && !manuallyStopped(context) && !state.value.stopping) failureBudget.verifiedReady()
         val recovery = failureBudget.snapshot()
         val stopped = manuallyStopped(context)
         state.update { old ->
@@ -158,15 +158,16 @@ internal object NativeShizukuManager {
                 lifecycleBackend = NativeShizukuLifecycle.backendLabel,
                 recoveryFailures = recovery.failures,
                 integrityRetryBlocked = recovery.integrityBlocked,
-                launchRetryBlocked = recovery.launchUncertain,
+                launchRetryBlocked = recovery.launchUncertain || (stopped && old.launchRetryBlocked),
                 supervisedStart = old.supervisedStart && ready,
                 startDurationMs = old.startDurationMs.takeIf { ready },
                 shellUid = if (ready) Process.SHELL_UID else null,
                 manuallyStopped = stopped,
                 message = when {
-                    ready -> "Bundled Shizuku server connected · UID 2000"
                     old.starting || old.stopping -> old.message
+                    stopped && (ready || recovery.launchUncertain || old.launchRetryBlocked) -> old.message.takeUnless { it.startsWith("Stopped manually") } ?: "Stop not verified; tap Stop to retry."
                     stopped -> "Stopped manually. Tap Restart to run again."
+                    ready -> "Bundled Shizuku server connected · UID 2000"
                     old.diagnostics.isNotBlank() -> old.message
                     old.serviceReady -> "Shizuku Binder disconnected; recovery is available."
                     else -> old.message
@@ -205,7 +206,7 @@ internal object NativeShizukuManager {
                 if (manuallyStopped(app)) state.update {
                     it.copy(manuallyStopped = true,
                         lifecycleBackend = NativeShizukuLifecycle.backendLabel,
-                        message = "Stopped manually. Tap Restart to run again.")
+                        message = if (it.stopping || it.serviceReady || it.launchRetryBlocked) it.message else "Stopped manually. Tap Restart to run again.")
                 }
                 return
             }
@@ -271,9 +272,14 @@ internal object NativeShizukuManager {
         pendingStart = false
         permissionEpoch.incrementAndGet()
         setManuallyStopped(app, true)
-        launch?.cancel()
+        val previous = launch
+        previous?.cancel()
+        state.update { it.copy(starting = false, stopping = true, manuallyStopped = true, message = "Stopping Shizuku server…") }
         ensureScope()
-        launch = scope.launch { mutex.withLock { stopLocked(app) } }
+        launch = scope.launch {
+            previous?.join()
+            mutex.withLock { stopLocked(app) }
+        }
     }
 
     /** Explicit Restart clears the sticky Stop flag and recreates the server. */
@@ -285,14 +291,19 @@ internal object NativeShizukuManager {
         failureBudget.explicitRetry()
         setManuallyStopped(app, false)
         if (!AdbEngine.status.value.connected || !AdbTransport.isConnected) {
+            pendingStart = true
             state.update { it.copy(manuallyStopped = false, message =
                 "Waiting for verified ADB shell UID 2000 before restarting Shizuku…") }
             return
         }
-        launch?.cancel()
+        val previous = launch
+        previous?.cancel()
+        state.update { it.copy(starting = false, stopping = true, manuallyStopped = false, message = "Stopping old server for restart…") }
         ensureScope()
         launch = scope.launch {
+            previous?.join()
             mutex.withLock {
+                if (manuallyStopped(app)) return@withLock
                 stopLocked(app, restarting = true)
                 if (state.value.serviceReady || state.value.launchRetryBlocked) {
                     Log.w(TAG, "Restart aborted: previous Shizuku shutdown is not confirmed")
@@ -342,6 +353,8 @@ internal object NativeShizukuManager {
             // recovery was waiting for the operation mutex.
             if (automaticRecovery && earlierBinder) { state.update { it.copy(stopping = false) }; refresh(context); return }
             val earlierBoot = context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt(SUPERVISOR_BOOT, -1)
+            val currentBoot = AdbSettings.boot(context)
+            val priorBoot = generation != null && ShizukuSupervisorPlan.priorBoot(earlierBoot,currentBoot)
             var proof = if (generation == null) ShizukuSupervisorPlan.CancelProof.IDLE
                 else ShizukuSupervisorPlan.CancelProof.UNCONFIRMED
             var ownedPidStopped = false
@@ -361,7 +374,7 @@ internal object NativeShizukuManager {
             // Only kill a process we previously started: its own private PID file
             // AND a unique process name must match. Do not kill an external Shizuku.
             if (automaticRecovery && binderReady(context)) { state.update { it.copy(stopping = false) }; refresh(context); return }
-            if (shellOwned) {
+            if (shellOwned && !priorBoot) {
                 val dir = serverDirectory(context)
                 // The native starter logs its detached server PID.
                 // The prior app_process implementation stored server.pid.
@@ -387,13 +400,13 @@ internal object NativeShizukuManager {
                 val previous = AdbTransport.exec(command, 8_000).getOrNull()
                 ownedPidStopped = previous?.trim() == "localadb_owned_pid_stopped"
             }
-            repeat(12) {
-                if (!binderReady(context)) return@repeat
+            for (attempt in 0 until 12) {
+                if (!binderReady(context)) break
                 delay(250)
             }
             val ready = binderReady(context)
             cancellationConfirmed = ShizukuSupervisorPlan.stoppedProof(proof, earlierBinder && binderExitSent, ready,
-                earlierBoot, AdbSettings.boot(context), ownedPidStopped) &&
+                earlierBoot, currentBoot, ownedPidStopped) &&
                 (!automaticRecovery || generation != null)
             if (ready || !cancellationConfirmed) {
                 if (!cancellationConfirmed) failureBudget.failed(SystemClock.elapsedRealtime(), false, true)
@@ -404,7 +417,7 @@ internal object NativeShizukuManager {
                         else "Stop requested, but Shizuku Binder is still active.")
             } else {
                 saveSupervisorGeneration(context, null)
-                if (automaticRecovery) failureBudget.confirmedStopped()
+                failureBudget.confirmedStopped()
                 if (shellOwned) AdbTransport.exec("rm -f " + serverDirectory(context) + "/server.pid " +
                     serverDirectory(context) + "/starter.pid", 3_000)
                 state.value = Status(manuallyStopped = manuallyStopped(context),
@@ -416,7 +429,9 @@ internal object NativeShizukuManager {
         } catch (failure: Exception) {
             Log.e(TAG, "Shizuku Stop failed", failure)
             if (!cancellationConfirmed) failureBudget.failed(SystemClock.elapsedRealtime(), false, true)
-            state.value = Status(manuallyStopped = manuallyStopped(context), launchRetryBlocked = !cancellationConfirmed,
+            val stillReady = binderReady(context)
+            state.value = Status(serviceReady = stillReady, shellUid = if (stillReady) Process.SHELL_UID else null,
+                manuallyStopped = manuallyStopped(context), launchRetryBlocked = !cancellationConfirmed,
                 message = "Stop failed: " + failure.message.orEmpty().take(180))
         }
     }

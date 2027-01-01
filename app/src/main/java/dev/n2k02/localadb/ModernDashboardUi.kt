@@ -22,7 +22,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,39 +53,12 @@ internal enum class DashboardTone(val accent: Color) {
     }
 
     val uiAccent: Color
-        @Composable get() = inkFor(MaterialTheme.colorScheme.surface.luminance() > 0.5f)
-}
-
-/** LocalADB's dark palette follows the approved dashboard; keep the shared theme's
- * typography, shapes and light appearance. */
-@Composable
-internal fun LocalAdbVisualTheme(content: @Composable () -> Unit) {
-    val original = MaterialTheme.colorScheme
-    val scheme = remember(original) {
-        if (original.surface.luminance() > 0.5f) original else original.copy(
-        background = Color(0xFF0C0E16),
-        surface = Color(0xFF121520),
-        surfaceContainerLowest = Color(0xFF0C0E16),
-        surfaceContainerLow = Color(0xFF191D2A),
-        surfaceContainer = Color(0xFF141824),
-        surfaceContainerHigh = Color(0xFF232838),
-        surfaceContainerHighest = Color(0xFF2B3142),
-        surfaceVariant = Color(0xFF2B3142),
-        onSurface = Color(0xFFF4F5FA),
-        onSurfaceVariant = Color(0xFFD1D7E6),
-        outline = Color(0xFF707A91),
-        outlineVariant = Color(0xFF3B4357),
-        primary = Color(0xFF86B5FF),
-        onPrimary = Color(0xFF101D34),
-        primaryContainer = Color(0xFF304B7B),
-        onPrimaryContainer = Color(0xFFDDE9FF),
-        secondaryContainer = Color(0xFF304B7B),
-        onSecondaryContainer = Color(0xFFDDE9FF),
-        errorContainer = Color(0xFF422B35),
-        onErrorContainer = Color(0xFFFFADB7),
-    )
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
+        @Composable get() = when (this) {
+            INFO -> MaterialTheme.colorScheme.primary
+            ERROR -> MaterialTheme.colorScheme.error
+            NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> inkFor(MaterialTheme.colorScheme.surface.luminance() > 0.5f)
+        }
 }
 
 /** A single shared visual system; no oversized page headers or nested screens. */

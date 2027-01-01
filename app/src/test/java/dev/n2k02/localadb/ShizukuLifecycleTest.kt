@@ -119,6 +119,14 @@ class ShizukuLifecycleTest {
         assertFalse(source.contains("ParcelFileDescriptor.createPipe()"))
     }
 
+    @Test fun stopDoesNotReportSuccessWhileShutdownIsUnverified() {
+        val manager = java.io.File("src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt").readText()
+        val ui = java.io.File("src/main/java/dev/n2k02/localadb/LocalAdbScreen.kt").readText()
+        assertTrue(manager.contains("stopped && (ready || recovery.launchUncertain || old.launchRetryBlocked)"))
+        assertTrue(manager.contains("if (shellOwned && !priorBoot)"))
+        assertTrue(manager.contains("failureBudget.confirmedStopped()"))
+        assertTrue(ui.contains("Stop unverified"))
+    }
     @Test fun manualStopDoesNotKillOtherShizukuManagerProcess() {
         val s = java.io.File("src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt")
             .readText()

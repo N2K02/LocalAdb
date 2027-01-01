@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
         }
         startAdbWhenPermitted()
         enableEdgeToEdge()
-        setContent { N2K02Theme { LocalAdbVisualTheme { LocalAdbScreen(onQuit = ::quit) } } }
+        setContent { N2K02Theme { LocalAdbScreen(onQuit = ::quit) } }
     }
     override fun onResume() {
         super.onResume()

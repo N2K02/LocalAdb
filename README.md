@@ -218,3 +218,5 @@ client compatibility on physical devices.
 ### Installation history
 
 Settings → Installation history stores recent LocalADB APK attempts privately on the device, with versions, method, timestamps, result and expandable details. Entries expire after 72 hours; expired records are pruned on access and by periodic WorkManager cleanup (Android may defer background work). History includes the Home APK installer and APK-opening dialog, using Shizuku or Android installation. A maximum of 200 records is kept, outside Android backups. No APK files or release notes are retained. A pending attempt is not proof of successful installation.
+
+Shizuku stop/restart: a manual stop pauses automatic start, serializes against the previous launch, and reports unverified shutdown separately. A known prior-boot generation still requires the exact supervisor cancellation acknowledgement; old PID files are not used to kill current-boot processes. The Home and Settings UI use N2K02Theme directly without a local dark palette override.
