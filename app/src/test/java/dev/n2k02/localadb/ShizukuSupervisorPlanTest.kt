@@ -15,8 +15,9 @@ class ShizukuSupervisorPlanTest {
             assertEquals(plan.ROOT+"/lib/$short/librish.so", plan.destination(ShizukuSupervisorPlan.Payload.RISH, abi))
             assertEquals(plan.BINARY, plan.destination(ShizukuSupervisorPlan.Payload.SUPERVISOR, abi))
             val dirs = plan.prepareDirectories(abi)
-            assertTrue(dirs.contains("test ! -L ${plan.ROOT}"))
-            assertTrue(dirs.contains("stat -c %u ${plan.ROOT}"))
+            assertTrue(dirs.contains("d=${plan.ROOT}; test ! -L"))
+            assertTrue(dirs.contains("stat -c %u"))
+            assertTrue(dirs.length <= AdbConsoleProtocol.MAX_COMMAND_CHARS)
             assertTrue(dirs.contains("= 2000"))
             for (payload in ShizukuSupervisorPlan.Payload.entries) {
                 val command = plan.extract(payload, abi, pins)
@@ -33,8 +34,8 @@ class ShizukuSupervisorPlanTest {
     @Test fun repairsOnlyExactOwnedDirectoryAndReportsBoundedFailures() {
         val abi = ShizukuNativeLibraries.select(listOf("arm64-v8a"))
         val dirs = plan.prepareDirectories(abi)
-        assertTrue(dirs.contains("mkdir -m 700 ${plan.ROOT}"))
-        assertTrue(dirs.indexOf("stat -c %u ${plan.ROOT}") < dirs.indexOf("chmod 700 ${plan.ROOT}"))
+        assertTrue(dirs.contains("mkdir -m 700"))
+        assertTrue(dirs.indexOf("stat -c %u") in 0 until dirs.indexOf("chmod 700"))
         assertFalse(dirs.contains("chmod -R"))
         assertFalse(dirs.contains("chmod 700 /data/local/tmp;"))
         assertFalse(plan.repairExistingRoot().contains("mkdir "))

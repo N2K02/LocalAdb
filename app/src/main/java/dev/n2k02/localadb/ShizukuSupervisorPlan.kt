@@ -39,18 +39,19 @@ internal object ShizukuSupervisorPlan {
         val stage = if (root) "root" else if (path == "$ROOT/lib") "lib" else "abi"
         fun fail(reason: String) = "{ echo localadb_dir:$stage:$reason; exit 1; }"
         val modes = if (root) "[ \"${dollar}mode\" = 700 ]" else "{ [ \"${dollar}mode\" = 700 ] || [ \"${dollar}mode\" = 755 ]; }"
-        val make = if (create) "{ test -d $path || { test ! -e $path || ${fail("not_directory")}; mkdir -m 700 $path || ${fail("mkdir_failed")}; }; }"
-            else "test -d $path"
-        val owner = "[ \"${dollar}(stat -c %u $path)\" = 2000 ]"
-        return "{ test ! -L $path || ${fail("symlink")}; " +
+        val dir = "\"${dollar}d\""
+        val make = if (create) "{ test -d $dir || { test ! -e $dir || ${fail("not_directory")}; mkdir -m 700 $dir || ${fail("mkdir_failed")}; }; }"
+            else "test -d $dir"
+        val owner = "[ \"${dollar}(stat -c %u $dir)\" = 2000 ]"
+        return "{ d=$path; test ! -L $dir || ${fail("symlink")}; " +
             "$make || ${fail("missing")}; " +
-            "test -d $path && test ! -L $path || ${fail("not_directory")}; " +
+            "test -d $dir && test ! -L $dir || ${fail("not_directory")}; " +
             "$owner || ${fail("wrong_owner")}; " +
-            "mode=${dollar}(stat -c %a $path) || ${fail("stat_failed")}; " +
-            "if ! $modes; then test -d $path && test ! -L $path && $owner && chmod 700 $path || ${fail("chmod_failed")}; fi; " +
-            "test -d $path && test ! -L $path && $owner || ${fail("ownership_changed")}; " +
-            "mode=${dollar}(stat -c %a $path) && $modes || ${fail("mode_invalid")}; " +
-            "test -r $path && test -w $path && test -x $path || ${fail("access_denied")}; true; }"
+            "mode=${dollar}(stat -c %a $dir) || ${fail("stat_failed")}; " +
+            "if ! $modes; then test -d $dir && test ! -L $dir && $owner && chmod 700 $dir || ${fail("chmod_failed")}; fi; " +
+            "test -d $dir && test ! -L $dir && $owner || ${fail("ownership_changed")}; " +
+            "mode=${dollar}(stat -c %a $dir) && $modes || ${fail("mode_invalid")}; " +
+            "test -r $dir && test -w $dir && test -x $dir || ${fail("access_denied")}; true; }"
     }
     fun verifiedExistingRoot(): String = "( test -d $ROOT && test ! -L $ROOT && " +
         "[ \"${dollar}(stat -c %u $ROOT)\" = 2000 ] && [ \"${dollar}(stat -c %a $ROOT)\" = 700 ] && " +
