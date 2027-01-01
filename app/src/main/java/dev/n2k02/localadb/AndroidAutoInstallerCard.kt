@@ -113,6 +113,9 @@ internal fun AndroidAutoInstallerCard() {
                     Spacer(Modifier.width(5.dp))
                     Text("Shizuku assisted")
                 }
+                Text("Recommended for Android Auto. Confirm the system installer prompt; direct installation does not verify launcher compatibility.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -281,6 +284,7 @@ private fun AndroidAutoInstallerDetails(state: AndroidAutoPackageInstaller.State
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 InstallerDetailRow("Initiator", state.initiatingPackage ?: "Not recorded")
                 InstallerDetailRow("Installer", state.installingPackage ?: "Not recorded")
+                state.requestedInstaller?.let { InstallerDetailRow("Requested installer", it) }
             }
             if (state.details.isNotBlank()) {
                 SelectionContainer {

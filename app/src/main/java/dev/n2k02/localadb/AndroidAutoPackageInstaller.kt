@@ -329,7 +329,9 @@ internal object AndroidAutoPackageInstaller {
                     previous?.lastUpdateTime ?: 0, sessionId, handlers.map { it.packageName }.toSet())
                 attempt = session
                 pausedDuringInstall = false
-                state.value = state.value.copy(pending = true)
+                state.value = state.value.copy(pending = true,
+                    requestedInstaller = if (path == AndroidAutoInstallPolicy.Path.SHELL)
+                        AndroidAutoInstallPolicy.VENDING else null)
                 if (path == AndroidAutoInstallPolicy.Path.SHELL) {
                     activity.grantUriPermission("com.android.shell", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
@@ -383,7 +385,12 @@ internal object AndroidAutoPackageInstaller {
                 activity.grantUriPermission(target.packageName, requireNotNull(intent.data),
                     Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 if (path == AndroidAutoInstallPolicy.Path.SHELL) {
-                    withContext(Dispatchers.IO) { startWithLocalHelper(activity, intent) }
+                    withContext(Dispatchers.IO) {
+                        AssistedInstallerBinder.launch(intent,
+                            handlers.map { it.flattenToString() }.toSet(),
+                            activity.packageName + ".android-auto-apk")
+                            ?: startWithLocalHelper(activity, intent)
+                    }
                 } else {
                     requireNotNull(openInstaller)(intent)
                     LaunchResult(LaunchStatus.OPENED, "System installer started")
@@ -619,16 +626,19 @@ internal object AndroidAutoPackageInstaller {
         val matches = AndroidAutoInstallPolicy.accepts(
             source.initiating, source.installing, Build.VERSION.SDK_INT, session.verifiedInstallerPackages,
         )
-        val message = when {
-            !complete -> "Installed. Android did not provide complete install-source information."
-            matches -> "Installed with recognized source metadata. Check the Android Auto launcher."
-            else -> "Installed. The source metadata differs from the expected Android Auto test setup."
+        val message = AndroidAutoInstallPolicy.compatibilityMessage(complete, matches)
+        val detail = listOfNotNull(state.value.details.takeIf { it.isNotBlank() },
+            source.failure).joinToString("\n")
+        val attribution = when {
+            !complete -> "Install source not fully verified"
+            matches -> "Recorded source matches known Android Auto metadata checks; visibility not verified"
+            else -> "Recorded source does not match known Android Auto metadata checks"
         }
         releaseAttempt(context, session)
         state.value = state.value.copy(
             busy = false, pending = false, success = true, resultStatus = ResultStatus.INSTALLED,
             initiatingPackage = source.initiating, installingPackage = source.installing,
-            message = message, details = source.failure.orEmpty(),
+            message = message, details = detail, attributionStatus = attribution,
         )
         appLog.append("AA install ${session.path.name}: initiator=${source.initiating}, installer=${source.installing}")
     }

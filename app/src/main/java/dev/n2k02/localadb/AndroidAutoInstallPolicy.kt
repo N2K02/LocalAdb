@@ -8,6 +8,26 @@ internal object AndroidAutoInstallPolicy {
 
     enum class Path { SHELL, APP }
 
+    enum class ActivityStartShape { FEATURE_ID, LEGACY }
+
+    /** Match the complete known platform signatures, not just an argument count. */
+    fun activityStartShape(types: List<String>): ActivityStartShape? {
+        val head = listOf("android.app.IApplicationThread", "java.lang.String")
+        val tail = listOf("android.content.Intent", "java.lang.String", "android.os.IBinder",
+            "java.lang.String", "int", "int", "android.app.ProfilerInfo", "android.os.Bundle", "int")
+        return when (types) {
+            head + "java.lang.String" + tail -> ActivityStartShape.FEATURE_ID
+            head + tail -> ActivityStartShape.LEGACY
+            else -> null
+        }
+    }
+
+    fun compatibilityMessage(complete: Boolean, matches: Boolean): String = when {
+        !complete -> "Installed. Android did not provide complete install-source information."
+        matches -> "Installed with recognized source metadata. Check the Android Auto launcher."
+        else -> "Installed, but the source metadata does not match the expected Android Auto setup."
+    }
+
     enum class LaunchStatus { OPENED, REUSED, REJECTED, UNKNOWN }
     data class LaunchResult(val status: LaunchStatus, val detail: String)
 
