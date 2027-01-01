@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Original LocalADB scalar policy only; not a server or native privileged broker.
+# Original LocalADB portable policy and command-ranking kernels; not a privileged broker.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 manifest="$PWD/native/shizuku-lifecycle/Cargo.toml"
@@ -31,5 +31,6 @@ for pair in aarch64-linux-android:arm64-v8a armv7-linux-androideabi:armeabi-v7a 
   "$bin/llvm-readelf" -lW "$lib" | awk '$1=="LOAD" {n++; if($NF!="0x4000") bad=1} END {exit(n==0 || bad)}'
   "$bin/llvm-readelf" -dW "$lib" | grep -F 'Shared library: [libc.so]'
   "$bin/llvm-readelf" -sW "$lib" | grep -F 'Java_dev_n2k02_localadb_NativeShizukuLifecycle_nativeEvaluate'
+  "$bin/llvm-readelf" -sW "$lib" | grep -F 'Java_dev_n2k02_localadb_NativeCommandRank_nativeRank'
   sha256sum "$lib"
 done

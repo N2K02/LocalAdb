@@ -4,6 +4,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use core::ffi::c_void;
 
+mod command_rank;
+
 const INVALID: i64 = i64::MIN;
 const RETRY_MS: i64 = 90_000;
 const FIRST_MS: i64 = 10_000;

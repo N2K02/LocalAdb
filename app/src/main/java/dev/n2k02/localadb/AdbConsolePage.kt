@@ -178,6 +178,12 @@ internal fun AdbConsolePage(
                 completionIndex, smartChoices)
         }
     }
+    LaunchedEffect(completions) {
+        if (completions.firstOrNull()?.kind == CompletionKind.SMART && NativeCommandRank.consumeUiDiagnostic()) {
+            // No text, package names, command or result content in the log.
+            android.util.Log.i("LocalAdbConsole", "Rust command ranking active")
+        }
+    }
     val filtered = remember(console.entries, search) {
         if (search.isBlank()) console.entries
         else console.entries.filter {

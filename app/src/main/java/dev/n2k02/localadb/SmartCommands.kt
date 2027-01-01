@@ -78,6 +78,28 @@ internal object SmartCommands {
         index.forEach { item -> item.all.forEach { seen[it] = (seen[it] ?: 0) + 1 } }
         seen.mapValues { (_, count) -> ln(1.0 + index.size.toDouble() / count) }
     }
+    // Build the numeric index once, from the same canonical library index.
+    // A signed Long carries all 64 bits; a larger future catalog uses Kotlin.
+    private val numericIndex by lazy {
+        if (index.size > 64) null else rarity.mapValues { (term, weight) ->
+            var title = 0L
+            var command = 0L
+            var description = 0L
+            index.forEachIndexed { i, item ->
+                val bit = 1L shl i
+                if (term in item.title) title = title or bit
+                if (term in item.command) command = command or bit
+                if (term in item.description) description = description or bit
+            }
+            NativeCommandRank.Term(weight, title, command, description)
+        }
+    }
+    private val numericAppMask by lazy {
+        if (index.size > 64) 0L else index.foldIndexed(0L) { i, mask, item ->
+            if (PACKAGE in item.entry.command) mask or (1L shl i) else mask
+        }
+    }
+
     private val shellWords by lazy {
         (AdbCommandCompletion.commandCatalog + CommandLibrary.entries.map { it.command })
             .map { it.substringBefore(' ') }.toSet()
@@ -85,7 +107,17 @@ internal object SmartCommands {
 
     /** [chosen] counts how often each library command was picked before, so favorites move up. */
     fun suggest(input: String, packages: List<String> = emptyList(), systemPackages: Set<String> = emptySet(),
-                chosen: Map<String, Int> = emptyMap(), limit: Int = 3): List<Suggestion> {
+                chosen: Map<String, Int> = emptyMap(), limit: Int = 3): List<Suggestion> =
+        suggestImpl(input, packages, systemPackages, chosen, limit, true)
+
+    /** Original Kotlin scoring remains the independent parity reference. */
+    internal fun suggestKotlinForTesting(input: String, packages: List<String> = emptyList(),
+                systemPackages: Set<String> = emptySet(), chosen: Map<String, Int> = emptyMap(),
+                limit: Int = 3): List<Suggestion> =
+        suggestImpl(input, packages, systemPackages, chosen, limit, false)
+
+    private fun suggestImpl(input: String, packages: List<String>, systemPackages: Set<String>,
+                chosen: Map<String, Int>, limit: Int, native: Boolean): List<Suggestion> {
         val text = input.trim()
         if (text.length !in 3..160 || !plainText.matches(text)) return emptyList()
         if (text.substringBefore(' ').lowercase(java.util.Locale.ROOT) in shellWords) return emptyList()
@@ -95,6 +127,19 @@ internal object SmartCommands {
         // A word the library doesn't know is probably an app: "youtube" in "stop youtube".
         val target = unknown.firstNotNullOfOrNull { appFor(it, packages, systemPackages) }
         val needed = known.sumOf { rarity.getValue(it) } + unknown.size * (if (target != null) 0.0 else 1.0)
+        fun suggestion(item: Indexed) = Suggestion(item.entry,
+            if (target != null) item.entry.command.replace(PACKAGE, target) else item.entry.command)
+        if (native && limit in 1..7 && NativeCommandRank.available) numericIndex?.let { numeric ->
+            val terms = known.map { numeric.getValue(it) }
+            // The log bonus must preserve the former score and FP order.
+            // Most candidates have never been chosen; ln(1.0) == 0.0.
+            val bonuses = DoubleArray(index.size) { i ->
+                val count = chosen[index[i].entry.command] ?: 0
+                if (count == 0) 0.0 else ln(1.0 + count)
+            }
+            NativeCommandRank.rank(index.size, terms, needed, target != null, numericAppMask, bonuses, limit)
+                ?.let { ranked -> return ranked.map { suggestion(index[it]) } }
+        }
         return index.mapNotNull { item ->
             val found = known.filter { it in item.all }
             if (found.none { it in item.title || it in item.command }) return@mapNotNull null
@@ -108,8 +153,7 @@ internal object SmartCommands {
                     else -> 1.0
                 }
             } + ln(1.0 + (chosen[item.entry.command] ?: 0)) - (if (takesApp && target == null) 0.5 else 0.0)
-            score to Suggestion(item.entry,
-                if (target != null) item.entry.command.replace(PACKAGE, target) else item.entry.command)
+            score to suggestion(item)
         }.sortedByDescending { it.first }.take(limit).map { it.second }
     }
 

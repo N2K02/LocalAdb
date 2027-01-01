@@ -33,6 +33,26 @@ ui.adb("shell", "am", "force-stop", PKG)
 ui.adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity")
 ui.tap(ui.wait_for("ADB"))
 until("the console shows a verified shell", shows("UID 2000"), 60)
+# The ordinary command field exercises the minified native ranking path;
+# no suggestion is executed automatically. A synthetic plain-text query
+# must display the smart suggestions and a content-free native marker.
+clear = ui.find("Clear command")
+if clear is not None:
+    ui.tap(clear)
+field = ui.wait_for("ADB shell command")
+if field is None:
+    fail("the command field was not found")
+ui.tap(field)
+if not ui.type_text("battery level"):
+    fail("could not type synthetic smart suggestion query")
+until("ordinary command assistant displays smart suggestions", shows("Smart suggestion"), 20)
+app_pid = ui.adb("shell", "pidof", PKG).strip()
+if not app_pid.isdigit():
+    fail("missing current app process for native command ranking proof")
+until("native command ranking used by the actual UI",
+      lambda: "Rust command ranking active" in ui.adb("shell", "logcat", "-d",
+          "--pid", app_pid, "-s", "LocalAdbConsole:I"), 20)
+print("OK: minified command assistant used bounded Rust ranking without execution", flush=True)
 run("dumpsys battery")
 until("the console runs a command", shows("level:"), 20)
 # Synthetic bounded output larger than the JNI chunk threshold; verify interior/tail
