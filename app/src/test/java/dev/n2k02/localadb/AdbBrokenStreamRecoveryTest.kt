@@ -50,8 +50,8 @@ class AdbBrokenStreamRecoveryTest {
         assertTrue(build.contains("274d5549e4918b3be87618b368bcd51a68c9b189e5e4a87ead7b5eaf1c52bcb7"))
         assertTrue(build.contains("dependsOn(verifyExperimentalUpdaterArtifacts)"))
         assertTrue(build.contains("\"updater\" to \"0.1.0-exp-a75ac468a5bf\""))
-        assertTrue(build.contains("dev.n2k02:adb-core:0.1.0-exp-9caa17b8470c"))
-        assertTrue(build.contains("278275a8e5525a84398c7fbde8a5e169d9b14776c8625bd67725bb6d37c137c1"))
+        assertTrue(build.contains("dev.n2k02:adb-core:0.1.0-exp-c99288d07829"))
+        assertTrue(build.contains("53b55fa53c24112894153e83449d17e35fbdc2fb29f5e1175ff91a7ddd858168"))
         assertTrue(build.contains("dependsOn(verifyAdbCoreArtifact)"))
     }
 }
