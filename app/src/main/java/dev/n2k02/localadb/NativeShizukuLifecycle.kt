@@ -38,6 +38,13 @@ internal object NativeShizukuLifecycle {
     internal val nativeAvailableForTesting: Boolean get() = enabled && used.get()
     @JvmStatic private external fun nativeEvaluate(op: Int, flags: Int, a: Long, b: Long): Long
 
+    fun shellSnapshot(current: Boolean, granted: Long, denied: Long): Long? = try {
+        if (!enabled) null else nativeEvaluate(13, if (current) 1 else 0, granted, denied)
+            .takeIf { it in 0L..0xfffffL }
+    } catch (_: LinkageError) {
+        null
+    }
+
     private fun bit(flags: Int, index: Int) = flags and (1 shl index) != 0
     private fun mask(value: Boolean, index: Int): Int = if (value) 1 shl index else 0
 

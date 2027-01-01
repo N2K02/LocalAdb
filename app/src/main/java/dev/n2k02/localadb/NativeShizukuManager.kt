@@ -602,6 +602,37 @@ internal object NativeShizukuManager {
         PermissionAuthority(binder, service, epoch).takeIf { authorityCurrent(context, it) }
     }.getOrNull()
 
+    // Called on IO once per dashboard connection. Never persist or reuse for grants.
+    internal fun shellReport(context: Context): String? {
+        val source = permissionAuthority(context) ?: return null
+        val permissions = listOf(
+            "DUMP", "READ_LOGS", "CAPTURE_AUDIO_OUTPUT", "MODIFY_AUDIO_ROUTING",
+            "WRITE_SECURE_SETTINGS", "PACKAGE_USAGE_STATS", "BATTERY_STATS",
+            "INSTALL_PACKAGES", "GET_APP_OPS_STATS", "READ_NETWORK_USAGE_HISTORY"
+        )
+        var granted = 0L
+        var denied = 0L
+        permissions.forEachIndexed { index, name ->
+            val result = runCatching { source.service.checkPermission("android.permission.$name") }.getOrNull()
+            when (result) {
+                PackageManager.PERMISSION_GRANTED -> granted = granted or (1L shl index)
+                PackageManager.PERMISSION_DENIED -> denied = denied or (1L shl index)
+                else -> Unit
+            }
+        }
+        val bits = NativeShizukuLifecycle.shellSnapshot(
+            authorityCurrent(context, source), granted, denied
+        ) ?: return null
+        return permissions.mapIndexed { index, name ->
+            val label = when {
+                bits and (1L shl index) != 0L -> "Granted"
+                bits and (1L shl (index + 10)) != 0L -> "Denied"
+                else -> "Unknown"
+            }
+            "$name · $label"
+        }.joinToString("\n")
+    }
+
     internal fun authorityCurrent(context: Context, authority: PermissionAuthority): Boolean = runCatching {
         ensureValidOwnership(context)
         authority.epoch == permissionEpoch.get() &&

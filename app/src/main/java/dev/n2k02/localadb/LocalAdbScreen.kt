@@ -244,6 +244,14 @@ private fun HomePage(modifier: Modifier) {
 
     // Count real eligible installed apps, not invented screenshot values.
     // Let the first frame render before optional package discovery.
+    val shellReport by produceState<String?>(null, shizuku.serviceReady) {
+        value = null
+        if (shizuku.serviceReady) {
+            value = withContext(Dispatchers.IO) {
+                NativeShizukuManager.shellReport(context.applicationContext)
+            } ?: "Permission snapshot unavailable"
+        }
+    }
     LaunchedEffect(shizuku.serviceReady) {
         if (!shizuku.serviceReady) LocalHelperDiagnostics.cancel()
         appCounts = null
@@ -423,6 +431,11 @@ private fun HomePage(modifier: Modifier) {
                 if (shizukuDetailsExpanded) {
                 Text("Server engine: bundled Shizuku-Next",
                     style = MaterialTheme.typography.bodySmall)
+                if (shizuku.serviceReady) {
+                    Text("Shell permissions at connection · operations untested",
+                        style = MaterialTheme.typography.labelMedium)
+                    Text(shellReport ?: "Checking permissions…", style = MaterialTheme.typography.bodySmall)
+                }
                 Text(shizuku.lifecycleBackend, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(if (shizuku.supervisedStart) "Rust launch supervisor verified"

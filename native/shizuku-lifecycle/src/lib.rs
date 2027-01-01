@@ -5,6 +5,7 @@
 use core::ffi::c_void;
 
 mod command_rank;
+mod privilege;
 
 const INVALID: i64 = i64::MIN;
 const RETRY_MS: i64 = 90_000;
@@ -33,6 +34,7 @@ fn bit(flags: i32, n: u32) -> bool {
 
 fn evaluate(op: i32, flags: i32, a: i64, b: i64) -> i64 {
     match op {
+        13 => privilege::snapshot(flags, a, b),
         // ADB verified, auto enabled, manual stop, busy, live Binder.
         RECOVER if flags & !31 == 0 && a >= 0 && b == 0 => {
             (bit(flags, 0)
