@@ -40,6 +40,10 @@ class MainActivity : ComponentActivity() {
         AndroidAutoPackageInstaller.onInstallerResult(this, result.resultCode)
     }
 
+    internal fun installRecommendedApk() {
+        AndroidAutoPackageInstaller.installRecommended(this, packageInstaller::launch)
+    }
+
     internal fun installApkWithSystem() {
         AndroidAutoPackageInstaller.installWithSystem(this, packageInstaller::launch)
     }

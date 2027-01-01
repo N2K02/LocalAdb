@@ -60,6 +60,7 @@ internal object AndroidAutoPackageInstaller {
         val requestedInstaller: String? = null,
         val attributionStatus: String = "",
         val priorSource: String = "",
+        val carReport: CarApkInspection.Report? = null,
         val packageSource: String? = null,
         val installMethod: String? = null,
         val installerComponent: String? = null,
@@ -155,11 +156,15 @@ internal object AndroidAutoPackageInstaller {
                 check(parsed.packageName.matches(Regex("[A-Za-z0-9_.]+"))) {
                     "Invalid package name"
                 }
-                val prior = withContext(Dispatchers.IO) { previousSource(app, parsed.packageName) }
+                val (prior, report) = withContext(Dispatchers.IO) {
+                    previousSource(app, parsed.packageName) to
+                        CarApkInspection.inspect(app, file, signers(parsed).isNotEmpty())
+                }
                 archive = parsed
-                state.value = State(packageName = parsed.packageName, priorSource = prior,
+                state.value = State(packageName = parsed.packageName, priorSource = prior, carReport = report,
                     version = parsed.versionName.orEmpty(), sizeBytes = length,
-                    message = "APK selected. Choose an installation method.",
+                    message = if (!report.sdkSupported) "APK requires a newer Android version."
+                        else "APK selected. Review the compatibility information and install.",
                     details = "")
             } catch (cancelled: CancellationException) {
                 // A newer selection or Quit owns the UI state now.
@@ -171,6 +176,9 @@ internal object AndroidAutoPackageInstaller {
             }
         }
     }
+
+    fun installRecommended(activity: Activity, openInstaller: (Intent) -> Unit) =
+        launch(activity, CarApkInspection.automaticPath(), openInstaller)
 
     fun installViaShizuku(activity: Activity) =
         launch(activity, AndroidAutoInstallPolicy.Path.SHELL)
@@ -192,6 +200,10 @@ internal object AndroidAutoPackageInstaller {
             apk.absolutePath,
             signingFlags()
         ) ?: error("Invalid APK archive")
+        if (Build.VERSION.SDK_INT >= 24) {
+            val minSdk = parsed.applicationInfo?.minSdkVersion ?: 0
+            check(minSdk <= Build.VERSION.SDK_INT) { "APK requires Android API $minSdk." }
+        }
         val old = packageInfo(context, parsed.packageName) ?: return parsed
         @Suppress("DEPRECATION")
         val oldCode = if (Build.VERSION.SDK_INT >= 28) old.longVersionCode
@@ -680,7 +692,7 @@ internal object AndroidAutoPackageInstaller {
             message = message, details = detail, attributionStatus = attribution,
             packageSource = DirectInstallAttribution.sourceCategory(source.packageSource),
         )
-        appLog.append("AA install ${session.path.name}: initiator=${source.initiating}, installer=${source.installing}")
+        appLog.append("AA install ${session.path.name}: initiator=${source.initiating}, installer=${source.installing}, source=${DirectInstallAttribution.sourceCategory(source.packageSource)}, host=${state.value.carReport?.hostVersion ?: "unknown"}")
     }
 
     private fun clearAttempt(context: Context) {

@@ -37,6 +37,15 @@ internal fun AndroidAutoInstallerCard() {
     val state by AndroidAutoPackageInstaller.state.collectAsStateWithLifecycle()
     val server by NativeShizukuManager.state.collectAsStateWithLifecycle()
     var showDetails by rememberSaveable { mutableStateOf(false) }
+    var showMethods by rememberSaveable { mutableStateOf(false) }
+    var hostVersion by remember { mutableStateOf<String?>(null) }
+    var hostChecked by remember { mutableStateOf(false) }
+    LaunchedEffect(context.applicationContext) {
+        hostVersion = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            CarApkInspection.hostVersion(context.applicationContext)
+        }
+        hostChecked = true
+    }
     val actions = DashboardPresentation.installerActions(
         selected = state.packageName != null, busy = state.busy, pending = state.pending,
         activityAvailable = activity != null, shizukuReady = server.serviceReady && !server.starting && !server.stopping,
@@ -44,6 +53,7 @@ internal fun AndroidAutoInstallerCard() {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             showDetails = false
+            showMethods = false
             AndroidAutoPackageInstaller.select(context, uri)
         }
     }
@@ -53,7 +63,7 @@ internal fun AndroidAutoInstallerCard() {
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ModernSectionHeader(
                 title = "APK installer",
-                subtitle = "Choose an APK, then select one installation method",
+                subtitle = "Choose an APK · inspect · install",
                 icon = Icons.Rounded.Android,
                 tone = DashboardTone.INFO,
                 status = when {
@@ -76,6 +86,19 @@ internal fun AndroidAutoInstallerCard() {
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
+            }
+            if (hostChecked) {
+                Text("Android Auto: " + (hostVersion ?: "Not available"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            state.carReport?.let { report ->
+                Text(report.summary, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!report.sdkSupported) {
+                    Text("Requires a newer Android version.", color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelSmall)
+                }
             }
             InstallerResultSummary(state)
             if (state.pending && !state.busy) {
@@ -103,6 +126,24 @@ internal fun AndroidAutoInstallerCard() {
                 Text(if (actions.showMethods) "Choose another APK" else "Choose APK", maxLines = 1)
             }
             if (actions.showMethods) {
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = actions.systemEnabled && state.carReport?.sdkSupported != false,
+                    onClick = { activity?.installRecommendedApk() },
+                ) {
+                    Icon(Icons.Rounded.InstallMobile, contentDescription = null,
+                        modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Install")
+                }
+                Text("Uses Android's confirmation screen. APK and signature stay unchanged.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { showMethods = !showMethods },
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text(if (showMethods) "Hide installation options" else "More installation options")
+                }
+                if (showMethods) {
                 FilledTonalButton(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = actions.shizukuEnabled,
@@ -113,7 +154,7 @@ internal fun AndroidAutoInstallerCard() {
                     Spacer(Modifier.width(5.dp))
                     Text("Shizuku assisted")
                 }
-                Text("Recommended for Android Auto. Confirm the system installer prompt; direct installation does not verify launcher compatibility.",
+                Text("Alternative assisted installation. Android Auto compatibility is not guaranteed.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(
@@ -151,6 +192,13 @@ internal fun AndroidAutoInstallerCard() {
                     enabled = actions.systemEnabled,
                     onClick = { activity?.installApkWithSystem() },
                 ) { Text("Android system installer") }
+                }
+            }
+            if (hostVersion != null) {
+                TextButton(onClick = {
+                    activity?.let { CarApkInspection.openSettings(it) }
+                }, enabled = activity != null && !state.busy && !state.pending,
+                    modifier = Modifier.fillMaxWidth()) { Text("Android Auto settings") }
             }
             val hasDetails = state.packageName != null || state.installMethod != null ||
                 state.initiatingPackage != null || state.installingPackage != null ||
@@ -182,7 +230,7 @@ internal fun AndroidAutoInstallerCard() {
                 }
                 if (showDetails) AndroidAutoInstallerDetails(state)
             }
-            if (!server.serviceReady) {
+            if (!server.serviceReady && showMethods) {
                 Text("Start Shizuku for assisted or direct installation. The Android system installer does not require it.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -267,6 +315,16 @@ private fun AndroidAutoInstallerDetails(state: AndroidAutoPackageInstaller.State
         ) {
             state.packageName?.let { InstallerDetailRow("Package", it) }
             if (state.version.isNotBlank()) InstallerDetailRow("Version", "v" + state.version)
+            state.carReport?.let { report ->
+                InstallerDetailRow("Car support", report.summary)
+                InstallerDetailRow("Android Auto", report.hostVersion ?: "Not available")
+                report.minSdk?.let { InstallerDetailRow("Min API", it.toString()) }
+                report.targetSdk?.let { InstallerDetailRow("Target API", it.toString()) }
+                InstallerDetailRow("Signing", if (report.signed) "Certificate present" else "Not verified")
+                Text("Declared capabilities are not proof of approval. Check Customize launcher while parked.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             state.installMethod?.let {
                 InstallerDetailRow("Method",
                     when (it) {
