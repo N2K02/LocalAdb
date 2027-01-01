@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 
 /** Accessible, status-based accents shared by Home, Apps and Adb. */
@@ -53,6 +55,36 @@ internal enum class DashboardTone(val accent: Color) {
         @Composable get() = inkFor(MaterialTheme.colorScheme.surface.luminance() > 0.5f)
 }
 
+/** LocalADB's dark palette follows the approved dashboard; keep the shared theme's
+ * typography, shapes and light appearance. */
+@Composable
+internal fun LocalAdbVisualTheme(content: @Composable () -> Unit) {
+    val original = MaterialTheme.colorScheme
+    val scheme = if (original.surface.luminance() > 0.5f) original else original.copy(
+        background = Color(0xFF0C0E16),
+        surface = Color(0xFF121520),
+        surfaceContainerLowest = Color(0xFF0C0E16),
+        surfaceContainerLow = Color(0xFF191D2A),
+        surfaceContainer = Color(0xFF141824),
+        surfaceContainerHigh = Color(0xFF232838),
+        surfaceContainerHighest = Color(0xFF2B3142),
+        surfaceVariant = Color(0xFF2B3142),
+        onSurface = Color(0xFFF4F5FA),
+        onSurfaceVariant = Color(0xFFD1D7E6),
+        outline = Color(0xFF707A91),
+        outlineVariant = Color(0xFF3B4357),
+        primary = Color(0xFF86B5FF),
+        onPrimary = Color(0xFF101D34),
+        primaryContainer = Color(0xFF304B7B),
+        onPrimaryContainer = Color(0xFFDDE9FF),
+        secondaryContainer = Color(0xFF304B7B),
+        onSecondaryContainer = Color(0xFFDDE9FF),
+        errorContainer = Color(0xFF422B35),
+        onErrorContainer = Color(0xFFFFADB7),
+    )
+    MaterialTheme(colorScheme = scheme, content = content)
+}
+
 /** A single shared visual system; no oversized page headers or nested screens. */
 @Composable
 internal fun ModernPanel(
@@ -66,7 +98,7 @@ internal fun ModernPanel(
         modifier = modifier,
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
     ) {
         Box(Modifier.padding(if (compact) 12.dp else 16.dp)) { content() }
     }
@@ -91,8 +123,9 @@ internal fun ModernStatusChip(
     Surface(
         modifier = modifier,
         shape = shape,
-        color = ink.copy(alpha = 0.11f),
+        color = ink.copy(alpha = 0.15f),
         contentColor = ink,
+        border = BorderStroke(1.dp, ink.copy(alpha = 0.35f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = if (compact) 8.dp else 10.dp,
@@ -120,6 +153,7 @@ internal fun ModernSectionHeader(
     status: String? = null,
     statusTone: DashboardTone = tone,
     compact: Boolean = false,
+    trailingAction: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -129,7 +163,7 @@ internal fun ModernSectionHeader(
         Surface(
             shape = RoundedCornerShape(15.dp),
             color = tone.uiAccent.copy(alpha = 0.12f),
-            modifier = Modifier.size(if (compact) 36.dp else 45.dp),
+            modifier = Modifier.size(if (compact) 38.dp else 45.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, tint = tone.uiAccent,
@@ -138,16 +172,23 @@ internal fun ModernSectionHeader(
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium,
-                maxLines = if (compact) 1 else 2,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = if (compact) 1 else 3,
+                    maxLines = if (compact) 2 else 3,
                     overflow = TextOverflow.Ellipsis)
             }
         }
-        if (status != null) ModernStatusChip(status, statusTone, compact = compact)
+        if (status != null || trailingAction != null) {
+            Column(horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                trailingAction?.invoke()
+                if (status != null) ModernStatusChip(status, statusTone, compact = compact)
+            }
+        }
     }
 }
 
@@ -193,10 +234,10 @@ internal fun HomeMetric(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 3.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 3.dp, vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -206,12 +247,14 @@ internal fun HomeMetric(
             ) {
                 Icon(icon, contentDescription = null, tint = tone.uiAccent,
                     modifier = Modifier.size(13.dp))
-                Text(label, style = MaterialTheme.typography.labelSmall,
+                Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(value, style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+            Text(value, style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (tone == DashboardTone.GOOD && value != "2000")
+                    tone.uiAccent else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

@@ -20,6 +20,22 @@ class ModernUiContractTest {
         }
     }
 
+    @Test fun approvedMockupUsesRealActionsAndLivePermissionCounts() {
+        val home = File("src/main/java/dev/n2k02/localadb/LocalAdbScreen.kt").readText()
+        val ui = File("src/main/java/dev/n2k02/localadb/ModernDashboardUi.kt").readText()
+        val activity = File("src/main/java/dev/n2k02/localadb/MainActivity.kt").readText()
+        assertTrue(activity.contains("N2K02Theme { LocalAdbVisualTheme"))
+        assertTrue(ui.contains("0xFF0C0E16"))
+        assertTrue(ui.contains("FontWeight.SemiBold"))
+        assertTrue(home.contains("AdbEngine.openDeveloperOptions(context)"))
+        assertTrue(home.contains("AdbEngine.retry(context)"))
+        assertTrue(home.contains("AdbHomeSetupCard()"))
+        assertTrue(home.contains("permissions.granted.size"))
+        assertTrue(home.contains("if (shizukuDetailsExpanded)"))
+        assertTrue(home.contains("AndroidAutoInstallerCard()"))
+        assertTrue(!home.contains("Manage all files"))
+    }
+
     @Test fun interactionsKeepExplicitAccessibilityAndBoundedAnimation() {
         fun source(name: String) = File("src/main/java/dev/n2k02/localadb/$name").readText()
         val controls = source("CompactControls.kt")

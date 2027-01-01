@@ -5,10 +5,12 @@ import org.junit.Test
 import java.io.File
 
 class ShizukuCollapsedCardTest {
-    @Test fun fourMetricsRemainVisibleAndActionsStayCollapsedByDefault() {
+    @Test fun fourMetricsRemainVisibleAndActionsCanCollapse() {
         val source = File("src/main/java/dev/n2k02/localadb/LocalAdbScreen.kt").readText()
-        assertTrue(source.contains("var shizukuExpanded by rememberSaveable { mutableStateOf(false) }"))
+        assertTrue(source.contains("var shizukuExpanded by rememberSaveable { mutableStateOf(true) }"))
         assertTrue(source.contains("shizukuExpanded = !shizukuExpanded"))
+        assertTrue(source.contains("var shizukuDetailsExpanded by rememberSaveable { mutableStateOf(false) }"))
+        assertTrue(source.indexOf("if (shizukuDetailsExpanded) {") < source.indexOf("Text(\"Shizuku start / stop intents\""))
 
         val header = source.indexOf("title = \"Shizuku server\"")
         val guard = source.indexOf("if (shizukuExpanded) {", header)

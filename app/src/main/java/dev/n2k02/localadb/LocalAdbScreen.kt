@@ -13,6 +13,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -100,6 +103,7 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
     val updates by LiveUpdater.controller.status.collectAsState()
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
@@ -108,6 +112,7 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
                         Icon(iconFor(page), contentDescription = null,
                             modifier = Modifier.size(24.dp))
                         Text(titleFor(page), style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
@@ -126,7 +131,8 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
                         Icon(painterResource(R.drawable.ic_localadb),
                             contentDescription = "LocalAdb",
                             modifier = Modifier.size(25.dp), tint = Color.Unspecified)
-                        Text("LocalAdb", style = MaterialTheme.typography.labelLarge,
+                        Text("LocalAdb", style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1)
                     }
                 },
@@ -134,7 +140,11 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
+            NavigationBar(
+                modifier = Modifier.clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 0.dp,
+            ) {
                 NavigationBarItem(
                     selected = page == Page.HOME,
                     onClick = { selectMainTab(Page.HOME) },
@@ -222,7 +232,8 @@ private fun HomePage(modifier: Modifier) {
     val helperTest by LocalHelperDiagnostics.state.collectAsState()
     val permissions by AdbPermissionBootstrap.state.collectAsState()
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
-    var shizukuExpanded by rememberSaveable { mutableStateOf(false) }
+    var shizukuExpanded by rememberSaveable { mutableStateOf(true) }
+    var shizukuDetailsExpanded by rememberSaveable { mutableStateOf(false) }
     var appCounts by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     // Count real eligible installed apps, not invented screenshot values.
@@ -245,7 +256,7 @@ private fun HomePage(modifier: Modifier) {
 
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         ModernPanel(Modifier.fillMaxWidth(), DashboardTone.INFO, compact = true) {
@@ -260,7 +271,7 @@ private fun HomePage(modifier: Modifier) {
                     else DashboardTone.ERROR,
                     compact = true,
                 )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HomeMetric("Shell", if (connection.connected) "2000" else "—",
                         Icons.Rounded.Terminal, Modifier.weight(1f),
                         if (connection.connected) DashboardTone.GOOD else DashboardTone.WARN)
@@ -287,6 +298,36 @@ private fun HomePage(modifier: Modifier) {
         }
 
         AdbHomeSetupCard()
+        // The canonical shared pairing flow remains visible when offline. Once
+        // connected, keep the approved setup card available without faking a pairing.
+        if (connection.connected) {
+            ModernPanel(Modifier.fillMaxWidth(), DashboardTone.INFO, compact = true) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ModernSectionHeader(
+                        title = "Set up ADB (onboarding)",
+                        subtitle = "Pair your device with ADB to enable a local shell, app management, and advanced tools.",
+                        icon = Icons.Rounded.AutoFixHigh, tone = DashboardTone.INFO,
+                        compact = true,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { AdbEngine.openDeveloperOptions(context) },
+                            contentPadding = PaddingValues(horizontal = 12.dp)) {
+                            Icon(Icons.Rounded.Link, contentDescription = null,
+                                modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Pair device")
+                        }
+                        OutlinedButton(onClick = { AdbEngine.retry(context) },
+                            contentPadding = PaddingValues(horizontal = 12.dp)) {
+                            Icon(Icons.Rounded.RestartAlt, contentDescription = null,
+                                modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Recovery")
+                        }
+                    }
+                }
+            }
+        }
 
         ModernPanel(Modifier.fillMaxWidth(), DashboardTone.INFO, compact = true) {
             Column(
@@ -295,7 +336,7 @@ private fun HomePage(modifier: Modifier) {
             ) {
                 ModernSectionHeader(
                     title = "Shizuku server", icon = Icons.Rounded.Security,
-                    tone = DashboardTone.INFO,
+                    tone = if (shizuku.serviceReady) DashboardTone.GOOD else DashboardTone.INFO,
                     subtitle = if (shizuku.serviceReady) "Embedded Shizuku server · UID 2000"
                         else shizuku.message,
                     status = when {
@@ -311,20 +352,18 @@ private fun HomePage(modifier: Modifier) {
                         else -> DashboardTone.ERROR
                     },
                     compact = true,
+                    trailingAction = {
+                        TextButton(onClick = { shizukuExpanded = !shizukuExpanded },
+                            contentPadding = PaddingValues(horizontal = 4.dp)) {
+                            Text(if (shizukuExpanded) "Collapse" else "Expand",
+                                style = MaterialTheme.typography.labelMedium)
+                            Icon(if (shizukuExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (shizukuExpanded) "Collapse Shizuku server" else "Expand Shizuku server",
+                                modifier = Modifier.size(16.dp))
+                        }
+                    },
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .clickable { shizukuExpanded = !shizukuExpanded }
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Text(if (shizukuExpanded) "Collapse" else "Expand",
-                        style = MaterialTheme.typography.labelMedium)
-                    Icon(if (shizukuExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (shizukuExpanded) "Collapse Shizuku server" else "Expand Shizuku server")
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HomeMetric("Binder", if (shizuku.serviceReady) "Active" else "Offline",
                         Icons.Rounded.Dns, Modifier.weight(1f),
                         if (shizuku.serviceReady) DashboardTone.GOOD else DashboardTone.WARN)
@@ -337,6 +376,67 @@ private fun HomePage(modifier: Modifier) {
                         Icons.Rounded.Key, Modifier.weight(1f))
                 }
                 if (shizukuExpanded) {
+                // Three compact controls share one row; their full actions remain available.
+                Row(Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer),
+                        onClick = { NativeShizukuManager.stop(context) },
+                        enabled = !shizuku.stopping &&
+                            (connection.connected || shizuku.serviceReady || shizuku.starting)
+                    ) {
+                        Icon(Icons.Rounded.Stop, contentDescription = null,
+                            modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Stop", maxLines = 1)
+                    }
+                    FilledTonalButton(
+                        modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp),
+                        onClick = { NativeShizukuManager.restart(context) },
+                        enabled = connection.connected && !shizuku.starting && !shizuku.stopping
+                    ) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = null,
+                            modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Restart", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp),
+                        onClick = { LocalHelperDiagnostics.start(context) },
+                        enabled = shizuku.serviceReady && !shizuku.starting &&
+                            !shizuku.stopping && !helperTest.running
+                    ) {
+                        Icon(Icons.Rounded.Science, contentDescription = null,
+                            modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(if (helperTest.running) "Testing…" else "Test helper",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (helperTest.running || helperTest.message != "LocalHelper not tested") {
+                    Text(helperTest.message, style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (!shizuku.serviceReady || shizuku.manuallyStopped) Text(
+                    if (shizuku.manuallyStopped) "Shizuku auto-start paused until Restart."
+                    else "Shizuku starts automatically after ADB verifies shell UID 2000.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(onClick = { shizukuDetailsExpanded = !shizukuDetailsExpanded }) {
+                    Text(if (shizukuDetailsExpanded) "Hide advanced details" else "Advanced details")
+                    Icon(if (shizukuDetailsExpanded) Icons.Rounded.ExpandLess
+                        else Icons.Rounded.ExpandMore, contentDescription = null)
+                }
+                if (shizukuDetailsExpanded) {
                 Text("Server engine: bundled Shizuku-Next",
                     style = MaterialTheme.typography.bodySmall)
                 Text(shizuku.lifecycleBackend, style = MaterialTheme.typography.bodySmall,
@@ -357,54 +457,6 @@ private fun HomePage(modifier: Modifier) {
                     "Recent failed starts: " + shizuku.recoveryFailures + " · Adaptive retry",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                // Three compact controls share one row; their full actions remain available.
-                Row(Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(
-                        modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp),
-                        onClick = { NativeShizukuManager.stop(context) },
-                        enabled = !shizuku.stopping &&
-                            (connection.connected || shizuku.serviceReady || shizuku.starting)
-                    ) {
-                        Icon(Icons.Rounded.Stop, contentDescription = null,
-                            modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Stop", maxLines = 1)
-                    }
-                    Button(
-                        modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp),
-                        onClick = { NativeShizukuManager.restart(context) },
-                        enabled = connection.connected && !shizuku.starting && !shizuku.stopping
-                    ) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = null,
-                            modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Restart", maxLines = 1)
-                    }
-                    OutlinedButton(
-                        modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp),
-                        onClick = { LocalHelperDiagnostics.start(context) },
-                        enabled = shizuku.serviceReady && !shizuku.starting &&
-                            !shizuku.stopping && !helperTest.running
-                    ) {
-                        Text(if (helperTest.running) "Testing…" else "Test helper",
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                if (helperTest.running || helperTest.message != "LocalHelper not tested") {
-                    Text(helperTest.message, style = MaterialTheme.typography.bodySmall,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                if (!shizuku.serviceReady || shizuku.manuallyStopped) Text(
-                    if (shizuku.manuallyStopped) "Shizuku auto-start paused until Restart."
-                    else "Shizuku starts automatically after ADB verifies shell UID 2000.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -495,6 +547,7 @@ private fun HomePage(modifier: Modifier) {
                     }
                 }
                 }
+                }
             }
         }
 
@@ -504,11 +557,11 @@ private fun HomePage(modifier: Modifier) {
                     title = "Android permissions",
                     subtitle = DashboardPresentation.permissionSummary(
                         permissions.finished, permissions.granted, permissions.unavailable),
-                    icon = Icons.Rounded.VerifiedUser,
-                    tone = DashboardTone.GOOD,
+                    icon = Icons.Rounded.Lock,
+                    tone = DashboardTone.INFO,
                     status = if (permissions.finished)
                         permissions.granted.size.toString() + " granted" else "Checking",
-                    statusTone = if (permissions.finished && permissions.unavailable.isEmpty())
+                    statusTone = if (permissions.finished && permissions.granted.isNotEmpty())
                         DashboardTone.GOOD else DashboardTone.WARN,
                     compact = true,
                 )
@@ -530,7 +583,7 @@ private fun HomePage(modifier: Modifier) {
                             all.forEach { (permission, granted) ->
                                 ModernStatusChip(
                                     DashboardPresentation.permissionName(permission),
-                                    if (granted) DashboardTone.GOOD else DashboardTone.ERROR,
+                                    if (granted) DashboardTone.GOOD else DashboardTone.WARN,
                                     compact = true,
                                     icon = if (granted) Icons.Rounded.CheckCircle
                                     else Icons.Rounded.ErrorOutline
@@ -543,12 +596,19 @@ private fun HomePage(modifier: Modifier) {
                         permissions.unavailable.size
                     )
                     if (coverage != null && coverage < 1f) {
-                        LinearProgressIndicator(
-                            progress = { coverage },
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            color = if (coverage == 1f) DashboardTone.GOOD.uiAccent
-                                else DashboardTone.WARN.uiAccent
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            LinearProgressIndicator(
+                                progress = { coverage },
+                                modifier = Modifier.weight(1f),
+                                color = DashboardTone.GOOD.uiAccent,
+                            )
+                            Text("${(coverage * 100).roundToInt()}% (${permissions.granted.size}/${all.size})",
+                                style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }

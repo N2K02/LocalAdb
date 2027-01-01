@@ -1,6 +1,7 @@
 package dev.n2k02.localadb
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.animateContentSize
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -43,12 +44,13 @@ internal fun AndroidAutoInstallerCard() {
     }
 
     ModernPanel(Modifier.fillMaxWidth(), DashboardTone.NEUTRAL, compact = true) {
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Column(modifier = Modifier.animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ModernSectionHeader(
                 title = "APK installer",
                 subtitle = "Choose an APK, then select one installation method",
                 icon = Icons.Rounded.Android,
-                tone = DashboardTone.NEUTRAL,
+                tone = DashboardTone.INFO,
                 status = when {
                     state.pending || state.busy -> "Working"
                     server.serviceReady -> "Shizuku ready"
