@@ -14,6 +14,13 @@ internal object ApkInstallPolicy {
 
     fun validLength(bytes: Long): Boolean = bytes in 1..MAX_APK_BYTES
 
+    const val ABANDONED_APK_AGE_MS = 30 * 60_000L
+    fun expiredTemporaryFile(modified: Long, now: Long, active: Boolean): Boolean =
+        !active && modified > 0 && modified <= now && now - modified >= ABANDONED_APK_AGE_MS
+
+    /** Only callers owning a fixed private cache path may invoke this. */
+    fun deleteTemporaryFile(file: java.io.File): Boolean = !file.exists() || file.delete() || !file.exists()
+
     fun canReselect(error: Boolean, abandoned: Boolean): Boolean = error && !abandoned
 
     /** Never expose provider URIs or raw provider exception text in the popup. */

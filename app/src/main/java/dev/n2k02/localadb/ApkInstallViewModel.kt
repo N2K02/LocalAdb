@@ -244,7 +244,12 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             InstallHistory.finish(app, session, "Failed", message, state.value.activitySteps)
             nativeAttempt = false
         }
-        state.value = state.value.copy(phase = ApkInstallUiState.Phase.READY, message = message,
+        if (error) {
+            pendingCleanup = true
+            runCatching { app.revokeUriPermission(stagedUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            ApkInstallProvider.cleanup(app, session)
+        }
+        state.value = state.value.copy(phase = if (error) ApkInstallUiState.Phase.RESULT else ApkInstallUiState.Phase.READY, message = message,
             isError = error, sourceDetails = "",
             outcome = if (error) ApkInstallUiState.Outcome.FAILED else ApkInstallUiState.Outcome.NONE)
     }
@@ -296,14 +301,14 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
         appLog.append("APK installer: $text; " + sourceDetails.replace('\n', ' ').take(250))
         pendingCleanup = true
         // The installer has returned; no further content reads are expected.
-        app.revokeUriPermission(stagedUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { app.revokeUriPermission(stagedUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         ApkInstallProvider.cleanup(app, session)
     }
 
     fun abandon() {
         if (state.value.phase == ApkInstallUiState.Phase.INSTALLING || pendingCleanup) return
         pendingCleanup = true
-        app.revokeUriPermission(stagedUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { app.revokeUriPermission(stagedUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         ApkInstallProvider.cleanup(app, session)
     }
 

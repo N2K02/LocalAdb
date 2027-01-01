@@ -44,6 +44,7 @@ class ApkInstallForegroundService : Service() {
         private const val RESULT_ID = 21031
         private val busy = AtomicBoolean(false)
         @Volatile private var activeSession: String? = null
+        internal fun isActiveSession(session: String): Boolean = activeSession == session
         internal data class Completed(val success: Boolean, val message: String)
         private val results = LinkedHashMap<String, Completed>()
         @Synchronized internal fun takeResult(session: String): Completed? = results.remove(session)
@@ -224,8 +225,8 @@ class ApkInstallForegroundService : Service() {
                         ApkInstallProvider.uri(applicationContext, session),
                         Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
-                    ApkInstallProvider.cleanup(applicationContext, session)
                 }
+                runCatching { ApkInstallProvider.cleanup(applicationContext, session) }
                 InstallHistory.finish(applicationContext, session, status, completedMessage, timeline.toList())
                 // Explicit, package-scoped broadcast for an installer screen still in view.
                 publishResult(session, ok, completedMessage)

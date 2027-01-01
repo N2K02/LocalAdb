@@ -45,11 +45,11 @@ internal fun AndroidAutoInstallerCard() {
         hostChecked = true
     }
     val actions = DashboardPresentation.installerActions(
-        selected = state.packageName != null, busy = state.busy, pending = state.pending,
+        selected = state.selectionAvailable, busy = state.busy, pending = state.pending,
         activityAvailable = activity != null, shizukuReady = server.serviceReady && !server.starting && !server.stopping,
     )
     val primaryAction = DashboardPresentation.installerPrimaryAction(
-        selected = state.packageName != null, busy = state.busy, pending = state.pending,
+        selected = state.selectionAvailable, busy = state.busy, pending = state.pending,
         installed = state.success,
     )
     val sdkSupported = state.carReport?.sdkSupported != false

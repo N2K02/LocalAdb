@@ -72,6 +72,10 @@ internal object InstallHistory {
     }
 }
 class InstallHistoryCleanupWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
-    override fun doWork(): Result = try { InstallHistory.read(applicationContext); Result.success() }
+    override fun doWork(): Result = try {
+        ApkInstallProvider.cleanupExpired(applicationContext)
+        InstallHistory.read(applicationContext)
+        Result.success()
+    }
         catch (_: Exception) { Result.retry() }
 }

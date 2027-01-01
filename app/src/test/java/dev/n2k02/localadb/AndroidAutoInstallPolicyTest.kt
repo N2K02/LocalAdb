@@ -211,6 +211,17 @@ class AndroidAutoInstallPolicyTest {
         assertTrue(direct.contains("AndroidAutoInstallPolicy.verifiedNewInstall("))
     }
 
+    @Test fun terminalHomeInstallsDiscardPrivateSelectionAndKeepResults() {
+        val installer = java.io.File("src/main/java/dev/n2k02/localadb/AndroidAutoPackageInstaller.kt").readText()
+        val direct = installer.substringAfter("fun installDirectFromHome(").substringBefore("private fun compatibleSigner(")
+        assertTrue(direct.indexOf("verifiedNewInstall(") < direct.indexOf("discardSelectionFile(app)"))
+        assertTrue(direct.substringAfter("catch (failure: Exception)").contains("discardSelectionFile(app)"))
+        assertTrue(installer.substringAfter("private fun releaseAttempt(").substringBefore("private fun discardSelectionFile(").contains("discardSelectionFile(context)"))
+        assertTrue(installer.contains("Installer session expired. Temporary APK removed"))
+        val card = java.io.File("src/main/java/dev/n2k02/localadb/AndroidAutoInstallerCard.kt").readText()
+        assertTrue(card.contains("selected = state.selectionAvailable"))
+    }
+
     @Test fun quitClearsInstallerSessionBeforeStoppingShizuku() {
         val activity = java.io.File("src/main/java/dev/n2k02/localadb/MainActivity.kt")
             .readText()

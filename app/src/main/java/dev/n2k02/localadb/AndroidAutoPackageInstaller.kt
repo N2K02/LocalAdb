@@ -49,6 +49,7 @@ internal object AndroidAutoPackageInstaller {
         val packageName: String? = null,
         val version: String = "",
         val sizeBytes: Long = 0L,
+        val selectionAvailable: Boolean = false,
         val busy: Boolean = false,
         val pending: Boolean = false,
         val success: Boolean = false,
@@ -169,7 +170,7 @@ internal object AndroidAutoPackageInstaller {
                 }
                 archive = parsed
                 state.value = State(packageName = parsed.packageName, priorSource = prior, carReport = report,
-                    version = parsed.versionName.orEmpty(), sizeBytes = length,
+                    version = parsed.versionName.orEmpty(), sizeBytes = length, selectionAvailable = true,
                     message = if (!report.sdkSupported) "APK requires a newer Android version."
                         else "APK selected. Review the compatibility information and install.",
                     details = "")
@@ -177,7 +178,7 @@ internal object AndroidAutoPackageInstaller {
                 // A newer selection or Quit owns the UI state now.
                 throw cancelled
             } catch (failure: Exception) {
-                archive = null
+                discardSelectionFile(context)
                 state.value = State(message = "Could not load APK: " +
                     (failure.message ?: failure.javaClass.simpleName))
             }
@@ -336,8 +337,9 @@ internal object AndroidAutoPackageInstaller {
                     versionCode(current), requireNotNull(versionCode(selected)),
                     current?.lastUpdateTime ?: 0L, oldUpdate, signers(selected), signers(current))
                 val verdict = DirectInstallAttribution.verdict(requestedInstaller, source)
+                discardSelectionFile(app)
                 state.value = state.value.copy(
-                    busy = false, pending = false, success = changed,
+                    busy = false, pending = false, success = changed, selectionAvailable = false,
                     resultStatus = if (changed) ResultStatus.INSTALLED else ResultStatus.NOT_VERIFIED,
                     requestedInstaller = requestedInstaller,
                     initiatingPackage = source.initiating,
@@ -355,21 +357,25 @@ internal object AndroidAutoPackageInstaller {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                discardSelectionFile(app)
                 finalStatus = "Failed"
                 finalDetail = failure.message ?: failure.javaClass.simpleName
                 appLog.append("Home APK installer: direct failed (" +
                     failure.javaClass.simpleName + "): " +
                     (failure.message ?: "unknown").take(220))
                 state.value = state.value.copy(
-                    busy = false, pending = false, success = false,
+                    busy = false, pending = false, success = false, selectionAvailable = false,
                     resultStatus = ResultStatus.FAILED,
                     message = "Direct installation failed: " +
                         (failure.message ?: failure.javaClass.simpleName).take(250),
-                    details = "Native install remains available.")
+                    details = "Temporary APK removed. Choose the APK again to retry.")
             } finally {
                 InstallHistory.finish(app, historyId, finalStatus, finalDetail, synchronized(steps) { steps.toList() })
-                if (state.value.resultStatus == ResultStatus.INSTALLING) state.value = state.value.copy(busy = false, pending = false,
-                    resultStatus = ResultStatus.NOT_VERIFIED, message = finalDetail)
+                if (state.value.resultStatus == ResultStatus.INSTALLING) {
+                    discardSelectionFile(app)
+                    state.value = state.value.copy(busy = false, pending = false, selectionAvailable = false,
+                        resultStatus = ResultStatus.NOT_VERIFIED, message = finalDetail)
+                }
             }
         }
     }
@@ -479,8 +485,9 @@ internal object AndroidAutoPackageInstaller {
                 InstallHistory.finish(activity, sessionId, "Failed", reason)
                 clearAttempt(activity)
                 snapshot.delete()
+                discardSelectionFile(activity)
                 appLog.append("AA install ${path.name} launch failed: ${reason.take(250)}")
-                state.value = state.value.copy(busy = false, pending = false,
+                state.value = state.value.copy(busy = false, pending = false, selectionAvailable = false,
                     resultStatus = ResultStatus.FAILED,
                     message = "Could not open Android installer. ${reason.take(180)}",
                     details = reason.takeIf { it.length > 180 }.orEmpty())
@@ -692,7 +699,7 @@ internal object AndroidAutoPackageInstaller {
         if (state.value.busy) return
         InstallHistory.finish(context, session.id, "Cancelled / not verified", "LocalADB stopped waiting for the installer; check installed version.")
         clearAttempt(context)
-        state.value = state.value.copy(pending = false, resultStatus = ResultStatus.CANCELLED,
+        state.value = state.value.copy(pending = false, selectionAvailable = false, resultStatus = ResultStatus.CANCELLED,
             message = "LocalADB stopped waiting and released the staged APK.")
     }
 
@@ -737,12 +744,12 @@ internal object AndroidAutoPackageInstaller {
                     val (status, message) = when (resultCode) {
                         Activity.RESULT_CANCELED -> ResultStatus.CANCELLED to "Android returned a cancelled result."
                         Activity.RESULT_FIRST_USER -> ResultStatus.FAILED to "Android reported that the installation failed."
-                        else -> ResultStatus.NOT_VERIFIED to if (deadlineReached) "Installer session expired. You can retry."
+                        else -> ResultStatus.NOT_VERIFIED to if (deadlineReached) "Installer session expired. Temporary APK removed; choose the APK again."
                             else "No new installation of the selected APK could be verified."
                     }
                     InstallHistory.finish(app, session.id, if (status == ResultStatus.CANCELLED) "Cancelled" else if (status == ResultStatus.FAILED) "Failed" else "Not verified", message)
                     releaseAttempt(app, session)
-                    state.value = state.value.copy(busy = false, pending = false,
+                    state.value = state.value.copy(busy = false, pending = false, selectionAvailable = false,
                         resultStatus = status, message = message)
                     return@launch
                 }
@@ -769,7 +776,7 @@ internal object AndroidAutoPackageInstaller {
         InstallHistory.finish(context, session.id, "Installed", listOf(message, detail, attribution).joinToString("\n"))
         releaseAttempt(context, session)
         state.value = state.value.copy(
-            busy = false, pending = false, success = true, resultStatus = ResultStatus.INSTALLED,
+            busy = false, pending = false, success = true, selectionAvailable = false, resultStatus = ResultStatus.INSTALLED,
             initiatingPackage = source.initiating, installingPackage = source.installing,
             message = message, details = detail, attributionStatus = attribution,
             packageSource = DirectInstallAttribution.sourceCategory(source.packageSource),
@@ -796,6 +803,16 @@ internal object AndroidAutoPackageInstaller {
             context.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }.onFailure { appLog.append("AA APK grant cleanup failed") }
         AndroidAutoApkProvider.sessionFile(context, session.id).delete()
+        discardSelectionFile(context)
+    }
+
+    private fun discardSelectionFile(context: Context) {
+        archive = null
+        selectedFilename = ""
+        awaitingInstallApproval = null
+        if (!runCatching { ApkInstallPolicy.deleteTemporaryFile(AndroidAutoApkProvider.file(context)) }.getOrDefault(false)) {
+            appLog.append("APK selection cleanup failed")
+        }
     }
 
     /** Discard a selected APK without stopping the Shizuku service.

@@ -29,15 +29,25 @@ class ApkInstallProvider : ContentProvider() {
         fun cleanupExpired(context: Context, now: Long = System.currentTimeMillis()) {
             val directory = File(context.cacheDir, "apk_install")
             directory.listFiles()?.forEach { candidate ->
-                val id = candidate.name.removeSuffix(".apk")
-                if (candidate.name.endsWith(".apk") && validSession(id) &&
-                    now - candidate.lastModified() > 48L * 60 * 60 * 1000) {
-                    candidate.delete()
+                val suffix = when {
+                    candidate.name.endsWith(".apk") -> ".apk"
+                    candidate.name.endsWith(".partial") -> ".partial"
+                    else -> return@forEach
+                }
+                val id = candidate.name.removeSuffix(suffix)
+                if (validSession(id) && ApkInstallPolicy.expiredTemporaryFile(candidate.lastModified(), now,
+                        ApkInstallForegroundService.isActiveSession(id))) {
+                    if (suffix == ".apk") runCatching { context.revokeUriPermission(uri(context, id), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    ApkInstallPolicy.deleteTemporaryFile(candidate)
                 }
             }
         }
         fun cleanup(context: Context, session: String) {
-            if (validSession(session)) file(context, session).delete()
+            if (validSession(session)) {
+                val target = file(context, session)
+                ApkInstallPolicy.deleteTemporaryFile(target)
+                ApkInstallPolicy.deleteTemporaryFile(File(target.parentFile, "$session.partial"))
+            }
         }
     }
 
