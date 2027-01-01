@@ -406,7 +406,6 @@ private fun HomePage(modifier: Modifier) {
                             contentColor = MaterialTheme.colorScheme.onErrorContainer),
                         onClick = { NativeShizukuManager.stop(context) },
                         enabled = !shizuku.stopping &&
-                            (connection.connected || shizuku.serviceReady || shizuku.starting) &&
                             (!shizuku.manuallyStopped || shizuku.serviceReady || shizuku.launchRetryBlocked || shizuku.starting)
                     ) {
                         Icon(Icons.Rounded.Stop, contentDescription = null,
@@ -418,7 +417,7 @@ private fun HomePage(modifier: Modifier) {
                         modifier = Modifier.weight(1f).heightIn(min = 40.dp),
                         contentPadding = PaddingValues(horizontal = 6.dp),
                         onClick = { NativeShizukuManager.restart(context) },
-                        enabled = connection.connected && !shizuku.starting && !shizuku.stopping
+                        enabled = !shizuku.starting && !shizuku.stopping
                     ) {
                         Icon(Icons.Rounded.RestartAlt, contentDescription = null,
                             modifier = Modifier.size(16.dp))

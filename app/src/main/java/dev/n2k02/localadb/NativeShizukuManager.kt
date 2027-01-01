@@ -80,6 +80,8 @@ internal object NativeShizukuManager {
     @Volatile private var shuttingDown = false
     /** An authorized START that arrived before ADB was verified; the verified shell completes it. */
     private var pendingStart = false
+    /** Restart is distinct from start: it must prove the old server stopped. */
+    private var pendingRestart = false
 
     fun autostart(context: Context): Boolean =
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(ENABLED, true)
@@ -152,20 +154,21 @@ internal object NativeShizukuManager {
         if (ready && !manuallyStopped(context) && !state.value.stopping) failureBudget.verifiedReady()
         val recovery = failureBudget.snapshot()
         val stopped = manuallyStopped(context)
+        val pendingShutdown = stopped && runCatching { supervisorGeneration(context) != null }.getOrDefault(true)
         state.update { old ->
             old.copy(
                 serviceReady = ready,
                 lifecycleBackend = NativeShizukuLifecycle.backendLabel,
                 recoveryFailures = recovery.failures,
                 integrityRetryBlocked = recovery.integrityBlocked,
-                launchRetryBlocked = recovery.launchUncertain || (stopped && old.launchRetryBlocked),
+                launchRetryBlocked = recovery.launchUncertain || pendingShutdown || (stopped && old.launchRetryBlocked),
                 supervisedStart = old.supervisedStart && ready,
                 startDurationMs = old.startDurationMs.takeIf { ready },
                 shellUid = if (ready) Process.SHELL_UID else null,
                 manuallyStopped = stopped,
                 message = when {
                     old.starting || old.stopping -> old.message
-                    stopped && (ready || recovery.launchUncertain || old.launchRetryBlocked) -> old.message.takeUnless { it.startsWith("Stopped manually") } ?: "Stop not verified; tap Stop to retry."
+                    stopped && (ready || recovery.launchUncertain || old.launchRetryBlocked || pendingShutdown) -> "Stop not verified; tap Stop to retry."
                     stopped -> "Stopped manually. Tap Restart to run again."
                     ready -> "Bundled Shizuku server connected · UID 2000"
                     old.diagnostics.isNotBlank() -> old.message
@@ -194,6 +197,19 @@ internal object NativeShizukuManager {
             setManuallyStopped(app, false)
             failureBudget.explicitRetry()
         }
+        val adbReady = AdbEngine.status.value.connected && AdbTransport.isConnected
+        val busy = launch?.isCompleted == false
+        if (!explicit && manuallyStopped(app)) {
+            // A reconnect after an unverified stop must complete shutdown, never start.
+            val pendingShutdown = runCatching { supervisorGeneration(app) != null }.getOrDefault(true)
+            if (adbReady && !busy && (pendingShutdown || state.value.serviceReady || state.value.launchRetryBlocked)) stop(app)
+            else refresh(app)
+            return
+        }
+        if (pendingRestart) {
+            if (ShizukuRecoveryPolicy.deferredAction(pendingRestart, pendingStart, manuallyStopped(app), adbReady, busy) == ShizukuRecoveryPolicy.DeferredAction.RESTART) restart(app)
+            return
+        }
         val recovery = failureBudget.snapshot()
         val wanted = explicit || pendingStart
         if (!wanted && recovery.integrityBlocked) return
@@ -210,10 +226,12 @@ internal object NativeShizukuManager {
                 }
                 return
             }
-            NativeShizukuLifecycle.QueuePlan.BUSY -> return
+            NativeShizukuLifecycle.QueuePlan.BUSY -> {
+                if (wanted) pendingStart = true
+                return
+            }
             NativeShizukuLifecycle.QueuePlan.QUEUE -> Unit
         }
-        val adbReady = AdbEngine.status.value.connected && AdbTransport.isConnected
         pendingStart = ShizukuRecoveryPolicy.keepPendingStart(wanted, adbReady)
         ensureScope()
         launch = scope.launch {
@@ -239,6 +257,12 @@ internal object NativeShizukuManager {
         val app = context.applicationContext
         if (shuttingDown || AdbSettings.stopped(app)) return
         refresh(app)
+        val deferred = ShizukuRecoveryPolicy.deferredAction(pendingRestart,pendingStart,manuallyStopped(app),
+            AdbEngine.status.value.connected && AdbTransport.isConnected,launch?.isCompleted == false)
+        if (deferred != ShizukuRecoveryPolicy.DeferredAction.NONE) {
+            start(app)
+            return
+        }
         val recovery = failureBudget.snapshot()
         if (recovery.integrityBlocked) return
         val sinceLastAttempt = failureBudget.elapsedMs(SystemClock.elapsedRealtime(), lastAttemptMs)
@@ -270,6 +294,7 @@ internal object NativeShizukuManager {
         val app = context.applicationContext
         if (shuttingDown || AdbSettings.stopped(app)) return
         pendingStart = false
+        pendingRestart = false
         permissionEpoch.incrementAndGet()
         setManuallyStopped(app, true)
         val previous = launch
@@ -290,12 +315,14 @@ internal object NativeShizukuManager {
         permissionEpoch.incrementAndGet()
         failureBudget.explicitRetry()
         setManuallyStopped(app, false)
+        pendingStart = false
         if (!AdbEngine.status.value.connected || !AdbTransport.isConnected) {
-            pendingStart = true
+            pendingRestart = true
             state.update { it.copy(manuallyStopped = false, message =
                 "Waiting for verified ADB shell UID 2000 before restarting Shizuku…") }
             return
         }
+        pendingRestart = false
         val previous = launch
         previous?.cancel()
         state.update { it.copy(starting = false, stopping = true, manuallyStopped = false, message = "Stopping old server for restart…") }
@@ -313,8 +340,13 @@ internal object NativeShizukuManager {
                 // failed/ambiguous supervisor never triggers a second automatic attempt.
                 failureBudget.explicitRetry(afterStop = true)
                 if (AdbEngine.status.value.connected && AdbTransport.isConnected && !shuttingDown && !AdbSettings.stopped(app)) startLocked(app)
-                else state.value = Status(
-                    message = "Reconnect authorized ADB UID 2000 to restart Shizuku.")
+                else {
+                    synchronized(this@NativeShizukuManager) {
+                        if (!shuttingDown && !AdbSettings.stopped(app) && !manuallyStopped(app)) pendingRestart = true
+                    }
+                    state.value = Status(manuallyStopped = manuallyStopped(app),
+                        message = "Reconnect authorized ADB UID 2000 to restart Shizuku.")
+                }
             }
         }
     }
@@ -833,6 +865,7 @@ internal object NativeShizukuManager {
             shuttingDown = true
             permissionEpoch.incrementAndGet()
             pendingStart = false // Quit must not retain a deferred explicit start.
+            pendingRestart = false
             launch.also { it?.cancel(); launch = null }
         }
         val app = context.applicationContext

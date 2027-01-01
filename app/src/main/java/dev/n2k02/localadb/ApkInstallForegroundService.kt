@@ -139,6 +139,7 @@ class ApkInstallForegroundService : Service() {
         activeSession = session
         ownedSession = session
         activeInstallLabel = label
+        timeline.clear()
         progress.begin(session)
         // startForeground is called immediately, before any potentially blocking APK operations.
         appLog.append("APK notification: foreground start; " + notificationAvailability())

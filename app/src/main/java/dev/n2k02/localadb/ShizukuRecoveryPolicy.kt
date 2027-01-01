@@ -28,6 +28,16 @@ internal object ShizukuRecoveryPolicy {
         NativeShizukuLifecycle.shouldRecover(adbVerified, autoEnabled, manuallyStopped,
             busy, binderReady, elapsedMs)
 
+    enum class DeferredAction { NONE, START, RESTART }
+
+    /** Explicit work may bypass auto-start/backoff, never Stop or the verified-shell gate. */
+    fun deferredAction(restart: Boolean, start: Boolean, stopped: Boolean, adbReady: Boolean, busy: Boolean): DeferredAction = when {
+        stopped || !adbReady || busy -> DeferredAction.NONE
+        restart -> DeferredAction.RESTART
+        start -> DeferredAction.START
+        else -> DeferredAction.NONE
+    }
+
     /** A requested start waits for a verified ADB shell, and only for one. */
     fun keepPendingStart(wanted: Boolean, adbReady: Boolean): Boolean = NativeShizukuLifecycle.keepPending(wanted, adbReady)
 }

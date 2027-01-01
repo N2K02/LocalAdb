@@ -21,7 +21,7 @@ class ShizukuUidReadinessContractTest {
         val cancel = restart.indexOf("previous?.cancel()")
         assertTrue(gate in 0 until cancel)
         val deferred = restart.substring(gate, cancel)
-        assertTrue(deferred.contains("pendingStart = true"))
+        assertTrue(deferred.contains("pendingRestart = true"))
         assertTrue(deferred.contains("return"))
         assertTrue(restart.indexOf("previous?.join()") in cancel until restart.indexOf("stopLocked(app, restarting = true)"))
     }

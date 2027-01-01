@@ -119,10 +119,24 @@ class ShizukuLifecycleTest {
         assertFalse(source.contains("ParcelFileDescriptor.createPipe()"))
     }
 
+    @Test fun deferredRestartWinsOverStartAndRequiresVerifiedAdb() {
+        val none = ShizukuRecoveryPolicy.DeferredAction.NONE
+        val restart = ShizukuRecoveryPolicy.DeferredAction.RESTART
+        val start = ShizukuRecoveryPolicy.DeferredAction.START
+        assertEquals(restart, ShizukuRecoveryPolicy.deferredAction(true,true,false,true,false))
+        assertEquals(start, ShizukuRecoveryPolicy.deferredAction(false,true,false,true,false))
+        assertEquals(none, ShizukuRecoveryPolicy.deferredAction(true,true,true,true,false))
+        assertEquals(none, ShizukuRecoveryPolicy.deferredAction(true,false,false,false,false))
+        assertEquals(none, ShizukuRecoveryPolicy.deferredAction(true,false,false,true,true))
+        assertEquals(none, ShizukuRecoveryPolicy.deferredAction(false,false,false,true,false))
+        val manager = java.io.File("src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt").readText()
+        assertTrue(manager.contains("if (adbReady && !busy && (pendingShutdown || state.value.serviceReady || state.value.launchRetryBlocked)) stop(app)"))
+        assertTrue(manager.contains("pendingRestart = false"))
+    }
     @Test fun stopDoesNotReportSuccessWhileShutdownIsUnverified() {
         val manager = java.io.File("src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt").readText()
         val ui = java.io.File("src/main/java/dev/n2k02/localadb/LocalAdbScreen.kt").readText()
-        assertTrue(manager.contains("stopped && (ready || recovery.launchUncertain || old.launchRetryBlocked)"))
+        assertTrue(manager.contains("stopped && (ready || recovery.launchUncertain || old.launchRetryBlocked || pendingShutdown)"))
         assertTrue(manager.contains("if (shellOwned && !priorBoot)"))
         assertTrue(manager.contains("failureBudget.confirmedStopped()"))
         assertTrue(ui.contains("Stop unverified"))
