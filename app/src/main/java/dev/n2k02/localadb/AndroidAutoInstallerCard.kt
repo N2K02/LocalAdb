@@ -23,6 +23,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -33,8 +34,8 @@ import androidx.compose.ui.unit.dp
 internal fun AndroidAutoInstallerCard() {
     val context = LocalContext.current
     val activity = context as? MainActivity
-    val state by AndroidAutoPackageInstaller.state.collectAsState()
-    val server by NativeShizukuManager.state.collectAsState()
+    val state by AndroidAutoPackageInstaller.state.collectAsStateWithLifecycle()
+    val server by NativeShizukuManager.state.collectAsStateWithLifecycle()
     var showDetails by rememberSaveable { mutableStateOf(false) }
     val actions = DashboardPresentation.installerActions(
         selected = state.packageName != null, busy = state.busy, pending = state.pending,

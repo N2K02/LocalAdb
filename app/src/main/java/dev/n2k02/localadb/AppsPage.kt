@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -58,8 +59,8 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val adb by AdbEngine.status.collectAsState()
-    val native by NativeShizukuManager.state.collectAsState()
+    val adb by AdbEngine.status.collectAsStateWithLifecycle()
+    val native by NativeShizukuManager.state.collectAsStateWithLifecycle()
 
     var apps by remember { mutableStateOf<List<AppAccess>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -90,12 +91,14 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
         try {
             withContext(Dispatchers.IO) { NativeShizukuManager.refresh(context) }
             val discovered = AppAccessRepository.list(context)
-            apps = discovered
-            // Binder readback and PackageManager lookups can block: keep them off the UI thread.
-            shizukuGrants = withContext(Dispatchers.IO) {
+            // Publish one coherent scan after the Binder readback. Do not briefly
+            // render a new app list with permission flags from an older scan.
+            val grants = withContext(Dispatchers.IO) {
                 NativeShizukuManager.grantedBatch(context,
-                    discovered.filter { it.shizukuClient }.map { it.uid })
+                    discovered.filter { it.shizukuClient }.map { it.uid }.distinct())
             }
+            apps = discovered
+            shizukuGrants = grants
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             scanError = "Android app discovery failed: " +
@@ -108,8 +111,8 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
     val visible = remember(apps, search, selectedTypes, selectedAccess, descending) {
         AppAccessPolicy.filterSelection(apps, search, selectedTypes, selectedAccess, descending)
     }
-    val numberOfClients = apps.count { it.shizukuClient }
-    val numberOfAndroidGrants = apps.sumOf { it.grantedAdbPermissions.size }
+    val numberOfClients = remember(apps) { apps.count { it.shizukuClient } }
+    val numberOfAndroidGrants = remember(apps) { apps.sumOf { it.grantedAdbPermissions.size } }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),

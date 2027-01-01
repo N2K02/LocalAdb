@@ -12,6 +12,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
@@ -100,7 +101,7 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
         }
     }
     BackHandler(enabled = page != Page.HOME || visitedTabs.size > 1) { goBack() }
-    val updates by LiveUpdater.controller.status.collectAsState()
+    val updates by LiveUpdater.controller.status.collectAsStateWithLifecycle()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -227,10 +228,10 @@ private fun HomePage(modifier: Modifier) {
     var automationToken by remember { mutableStateOf(
         if (ShizukuIntentAccess.isEnabled(context)) ShizukuIntentAccess.token(context) else ""
     ) }
-    val connection by AdbEngine.status.collectAsState()
-    val shizuku by NativeShizukuManager.state.collectAsState()
-    val helperTest by LocalHelperDiagnostics.state.collectAsState()
-    val permissions by AdbPermissionBootstrap.state.collectAsState()
+    val connection by AdbEngine.status.collectAsStateWithLifecycle()
+    val shizuku by NativeShizukuManager.state.collectAsStateWithLifecycle()
+    val helperTest by LocalHelperDiagnostics.state.collectAsStateWithLifecycle()
+    val permissions by AdbPermissionBootstrap.state.collectAsStateWithLifecycle()
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     var shizukuExpanded by rememberSaveable { mutableStateOf(true) }
     var shizukuDetailsExpanded by rememberSaveable { mutableStateOf(false) }
@@ -242,11 +243,7 @@ private fun HomePage(modifier: Modifier) {
         if (!shizuku.serviceReady) LocalHelperDiagnostics.cancel()
         appCounts = null
         try {
-            val available = withContext(Dispatchers.IO) {
-                AppAccessRepository.list(context.applicationContext)
-            }
-            appCounts = available.count { it.shizukuClient } to
-                available.sumOf { it.grantedAdbPermissions.size }
+            appCounts = AppAccessRepository.dashboardCounts(context.applicationContext)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -642,7 +639,7 @@ private fun SettingsPage(modifier: Modifier, hasUpdate: Boolean, onNavigate: (Pa
             leadingContent = { Icon(Icons.Rounded.SystemUpdate, contentDescription = null) },
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (hasUpdate) N2K02UpdateBadge(LiveUpdater.controller.status.collectAsState().value)
+                    if (hasUpdate) N2K02UpdateBadge(LiveUpdater.controller.status.collectAsStateWithLifecycle().value)
                     Icon(Icons.Rounded.ChevronRight, contentDescription = null)
                 }
             },
@@ -654,7 +651,7 @@ private fun SettingsPage(modifier: Modifier, hasUpdate: Boolean, onNavigate: (Pa
 
 @Composable
 private fun UpdatesPage(modifier: Modifier) {
-    val experimentalEnabled by LiveUpdater.experimentalEnabled.collectAsState()
+    val experimentalEnabled by LiveUpdater.experimentalEnabled.collectAsStateWithLifecycle()
     N2K02UpdateScreen(
         controller = LiveUpdater.controller,
         installGuard = LiveUpdater.installGuard,

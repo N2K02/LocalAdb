@@ -21,7 +21,7 @@ class ShizukuCollapsedCardTest {
         }
         // The count is a PackageManager scan of eligible API-declaring apps,
         // not a server-side live Binder session count.
-        assertTrue(source.contains("available.count { it.shizukuClient }"))
+        assertTrue(source.contains("AppAccessRepository.dashboardCounts(context.applicationContext)"))
         assertTrue(source.indexOf("HomeMetric(\"Eligible apps\"", header) < guard)
         val stop = source.indexOf("NativeShizukuManager.stop(context)", guard)
         val restart = source.indexOf("NativeShizukuManager.restart(context)", guard)

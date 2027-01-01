@@ -73,7 +73,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -81,6 +80,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -95,6 +95,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -112,8 +114,8 @@ internal fun AdbConsolePage(
     onOpenCommands: () -> Unit,
 ) {
     val context = LocalContext.current
-    val status by AdbEngine.status.collectAsState()
-    val console by AdbConsole.state.collectAsState()
+    val status by AdbEngine.status.collectAsStateWithLifecycle()
+    val console by AdbConsole.state.collectAsStateWithLifecycle()
     var suppressSuggestionsFor by remember { mutableStateOf<String?>(null) }
     var completionIndex by remember { mutableStateOf(CompletionIndex()) }
     var indexRefresh by remember { mutableIntStateOf(0) }
@@ -162,20 +164,32 @@ internal fun AdbConsolePage(
         if (console.entries.isNotEmpty()) selectContentTab(0)
     }
     var smartChoices by remember { mutableStateOf(SmartChoices.load(context)) }
-    val completions = remember(input.text, input.selection, completionIndex, smartChoices,
+    // Each input revision owns its own result holder. A slow previous query
+    // cannot publish into a newer input or insert a stale completion.
+    val completionResult = remember(input.text, input.selection, completionIndex, smartChoices,
         console.history, console.bookmarks, console.running, searchOpen,
-        suppressSuggestionsFor) {
+        suppressSuggestionsFor) { mutableStateOf<List<CommandCompletion>>(emptyList()) }
+    val completions by completionResult
+    LaunchedEffect(completionResult) {
         if (console.running || searchOpen || !input.selection.collapsed ||
-            suppressSuggestionsFor == input.text) emptyList()
-        else AdbCommandCompletion.suggestions(
-            input = input.text,
-            cursor = input.selection.end,
-            index = completionIndex,
-            history = console.history,
-            bookmarks = console.bookmarks,
-        ).ifEmpty {
-            AdbCommandCompletion.smartSuggestions(input.text, input.selection.end,
-                completionIndex, smartChoices)
+            input.text.isBlank() || suppressSuggestionsFor == input.text) return@LaunchedEffect
+        // Capture immutable inputs on Main, then rank/filter on a worker.
+        val text = input.text
+        val cursor = input.selection.end
+        val index = completionIndex
+        val choices = smartChoices
+        val history = console.history
+        val bookmarks = console.bookmarks
+        completionResult.value = withContext(Dispatchers.Default) {
+            AdbCommandCompletion.suggestions(
+                input = text,
+                cursor = cursor,
+                index = index,
+                history = history,
+                bookmarks = bookmarks,
+            ).ifEmpty {
+                AdbCommandCompletion.smartSuggestions(text, cursor, index, choices)
+            }
         }
     }
     LaunchedEffect(completions) {

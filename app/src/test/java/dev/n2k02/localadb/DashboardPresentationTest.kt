@@ -77,8 +77,14 @@ class DashboardPresentationTest {
             "src/main/java/dev/n2k02/localadb/LocalAdbScreen.kt").readText()
         val home = source.substringAfter("private fun HomePage(")
             .substringBefore("private fun SettingsPage(")
-        assertTrue(home.contains("AppAccessRepository.list(context.applicationContext)"))
-        assertTrue(home.contains("available.count { it.shizukuClient }"))
-        assertTrue(home.contains("available.sumOf { it.grantedAdbPermissions.size }"))
+        assertTrue(home.contains("AppAccessRepository.dashboardCounts(context.applicationContext)"))
+        val repo = java.io.File("src/main/java/dev/n2k02/localadb/AppAccessRepository.kt").readText()
+        val counts = repo.substringAfter("suspend fun dashboardCounts(").substringBefore("suspend fun list(")
+        assertTrue(counts.contains("eligiblePackages(context)"))
+        assertTrue(counts.contains("if (pkg.shizuku) clients++"))
+        assertTrue(counts.contains("pm.checkPermission(it, pkg.packageName)"))
+        assertTrue(!counts.contains("loadLabel"))
+        assertTrue(!counts.contains("getLaunchIntentForPackage"))
+        assertTrue(!counts.contains("isGrantable"))
     }
 }

@@ -8,6 +8,8 @@ import android.content.pm.PermissionInfo
 import android.net.Uri
 import android.os.Process
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -138,44 +140,81 @@ internal object AppAccessRepository {
      * Do not swallow PackageManager failures: the UI must distinguish a failed scan from
      * a genuinely empty list.
      */
-    suspend fun list(context: Context): List<AppAccess> = withContext(Dispatchers.IO) {
+    private data class EligiblePackage(
+        val packageName: String,
+        val application: ApplicationInfo,
+        val candidates: List<String>,
+        val shizuku: Boolean,
+        val supportsV3: Boolean,
+    )
+
+    /** Shared eligibility rules for both Home counters and the full Apps list. */
+    private suspend fun eligiblePackages(context: Context): List<EligiblePackage> {
         val pm = context.packageManager
         val flags = PackageManager.GET_PERMISSIONS or PackageManager.GET_META_DATA
         @Suppress("DEPRECATION")
         val installed = pm.getInstalledPackages(flags)
-        installed.asSequence()
-            .filter { it.packageName != context.packageName }
-            .mapNotNull { pkg ->
-                val ai = pkg.applicationInfo ?: return@mapNotNull null
-                if (!AppAccessPolicy.sameUser(Process.myUid(), ai.uid)) return@mapNotNull null
-                val requested = pkg.requestedPermissions?.toList().orEmpty()
-                val candidates = AppAccessPolicy.onlyRequested(requested)
-                val shizuku = AppAccessPolicy.isShizukuClient(
-                    requested, ai.metaData?.getBoolean(AppAccessPolicy.SHIZUKU_V3_META) == true
-                )
-                if (!shizuku && candidates.isEmpty()) return@mapNotNull null
-                val allowed = candidates.filterTo(mutableSetOf()) { permission ->
-                    isGrantable(pm, permission)
-                }
-                AppAccess(
-                    packageName = pkg.packageName,
-                    label = runCatching { ai.loadLabel(pm).toString() }.getOrDefault(pkg.packageName),
-                    uid = ai.uid,
-                    system = ai.flags and ApplicationInfo.FLAG_SYSTEM != 0,
-                    enabled = ai.enabled,
-                    shizukuClient = shizuku,
-                    declaredAdbPermissions = candidates,
-                    grantedAdbPermissions = candidates.filterTo(mutableSetOf()) {
-                        pm.checkPermission(it, pkg.packageName) == PackageManager.PERMISSION_GRANTED
-                    },
-                    shizukuV3 = shizuku &&
-                        ai.metaData?.getBoolean(AppAccessPolicy.SHIZUKU_V3_META) == true,
-                    grantableAdbPermissions = allowed,
-                    hasLauncher = pm.getLaunchIntentForPackage(pkg.packageName) != null,
-                )
+        val result = ArrayList<EligiblePackage>()
+        val seen = HashSet<Pair<String, Int>>()
+        val coroutine = currentCoroutineContext()
+        for (pkg in installed) {
+            coroutine.ensureActive()
+            val ai = pkg.applicationInfo ?: continue
+            if (pkg.packageName == context.packageName ||
+                !AppAccessPolicy.sameUser(Process.myUid(), ai.uid)) continue
+            val requested = pkg.requestedPermissions?.toList().orEmpty()
+            val candidates = AppAccessPolicy.onlyRequested(requested)
+            val v3 = ai.metaData?.getBoolean(AppAccessPolicy.SHIZUKU_V3_META) == true
+            val shizuku = AppAccessPolicy.isShizukuClient(requested, v3)
+            if (!shizuku && candidates.isEmpty()) continue
+            if (seen.add(pkg.packageName to ai.uid)) {
+                result += EligiblePackage(pkg.packageName, ai, candidates, shizuku, v3)
             }
-            .distinctBy { it.packageName to it.uid }
-            .toList()
+        }
+        return result
+    }
+
+    /** No labels, launch intents or grantability metadata needed on Home.
+     * Counts still come from the same eligible packages and live Android readback. */
+    suspend fun dashboardCounts(context: Context): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val pm = context.packageManager
+        var clients = 0
+        var grants = 0
+        for (pkg in eligiblePackages(context)) {
+            ensureActive()
+            if (pkg.shizuku) clients++
+            grants += pkg.candidates.count {
+                pm.checkPermission(it, pkg.packageName) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        clients to grants
+    }
+
+    suspend fun list(context: Context): List<AppAccess> = withContext(Dispatchers.IO) {
+        val pm = context.packageManager
+        // Permission protection metadata is identical for every app in this scan.
+        val grantable = HashMap<String, Boolean>()
+        eligiblePackages(context).map { pkg ->
+            ensureActive()
+            val ai = pkg.application
+            AppAccess(
+                packageName = pkg.packageName,
+                label = runCatching { ai.loadLabel(pm).toString() }.getOrDefault(pkg.packageName),
+                uid = ai.uid,
+                system = ai.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+                enabled = ai.enabled,
+                shizukuClient = pkg.shizuku,
+                declaredAdbPermissions = pkg.candidates,
+                grantedAdbPermissions = pkg.candidates.filterTo(mutableSetOf()) {
+                    pm.checkPermission(it, pkg.packageName) == PackageManager.PERMISSION_GRANTED
+                },
+                shizukuV3 = pkg.shizuku && pkg.supportsV3,
+                grantableAdbPermissions = pkg.candidates.filterTo(mutableSetOf()) { permission ->
+                    grantable.getOrPut(permission) { isGrantable(pm, permission) }
+                },
+                hasLauncher = pm.getLaunchIntentForPackage(pkg.packageName) != null,
+            )
+        }
     }
 
     @Suppress("DEPRECATION")
