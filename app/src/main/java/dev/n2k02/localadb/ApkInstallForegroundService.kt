@@ -56,6 +56,9 @@ class ApkInstallForegroundService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
     @Volatile private var activeInstallLabel: String = "APK"
+    private val progress = InstallNotificationGate()
+    private var ownedSession: String? = null
+    private val timeline = ArrayList<String>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -78,7 +81,8 @@ class ApkInstallForegroundService : Service() {
         return "enabled"
     }
 
-    private fun reportStage(session: String, stage: String) {
+    private fun reportStage(session: String, stage: String) = progress.stage(session) {
+        if (timeline.size < 80) timeline.add(stage.take(160))
         appLog.append("APK installer stage: $stage")
         sendBroadcast(Intent(ACTION_STAGE).setPackage(packageName)
             .putExtra(EXTRA_SESSION, session).putExtra(EXTRA_STAGE, stage))
@@ -115,7 +119,7 @@ class ApkInstallForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action != ACTION_INSTALL) {
-            stopSelfResult(startId)
+            if (!busy.get()) stopSelfResult(startId)
             return START_NOT_STICKY
         }
         val session = intent.getStringExtra(EXTRA_SESSION).orEmpty()
@@ -133,18 +137,36 @@ class ApkInstallForegroundService : Service() {
             return START_NOT_STICKY
         }
         activeSession = session
+        ownedSession = session
         activeInstallLabel = label
+        progress.begin(session)
         // startForeground is called immediately, before any potentially blocking APK operations.
         appLog.append("APK notification: foreground start; " + notificationAvailability())
-        startForeground(ACTIVE_ID, notification("Installing $label", "Installing via Shizuku…", true))
+        try {
+            notifications.cancel(RESULT_ID)
+            startForeground(ACTIVE_ID, notification("Installing $label", "Installing via Shizuku…", true))
+        } catch (failure: Exception) {
+            closeProgress(session)
+            activeSession = null
+            ownedSession = null
+            busy.set(false)
+            runCatching { ApkInstallProvider.cleanup(applicationContext, session) }
+            publishResult(session, false, "Installation could not start: ${failure.javaClass.simpleName}")
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val targetVersion = intent.getLongExtra(EXTRA_TARGET_VERSION, -1L).takeIf { it >= 0 }
         val baselineUnknown = intent.getBooleanExtra(EXTRA_BASELINE_UNKNOWN, false)
         val priorVersion = if (intent.hasExtra(EXTRA_OLD_VERSION))
             intent.getLongExtra(EXTRA_OLD_VERSION, -1L) else null
         val priorUpdate = if (intent.hasExtra(EXTRA_OLD_UPDATE))
             intent.getLongExtra(EXTRA_OLD_UPDATE, -1L) else null
+        InstallHistory.begin(applicationContext, session, pkg, label, "Shizuku",
+            intent.getStringExtra("apk_filename").orEmpty(), intent.getStringExtra("prior_name").orEmpty(),
+            priorVersion, intent.getStringExtra("target_name").orEmpty(), targetVersion)
         scope.launch {
             var ok = false
+            var status = "Failed"
             var message = ""
             var installer: String? = null
             try {
@@ -172,18 +194,23 @@ class ApkInstallForegroundService : Service() {
                     )
                 }
                 ok = installed
+                status = if (installed) "Installed" else "Not verified"
                 message = if (installed) "$label installed successfully"
                     else "Shizuku shell installer reported success but installation could not be verified"
             } catch (cancelled: CancellationException) {
+                status = "Interrupted"
                 message = "Installation interrupted; check the installed version before retrying."
                 throw cancelled
             } catch (failure: Exception) {
                 message = "Installation failed: ${failure.message ?: failure.javaClass.simpleName}"
                 Log.w("LocalAdbApkInstall", "Background install failed", failure)
             } finally {
-                val details = if (ok) DirectInstallAttribution.sourceDetails(
+                // Fence late Binder callbacks before removing the foreground notification.
+                closeProgress(session)
+                try {
+                val details = if (ok) runCatching { DirectInstallAttribution.sourceDetails(
                     installer, DirectInstallAttribution.readBack(applicationContext, pkg)
-                ) else ""
+                ) }.getOrDefault("") else ""
                 val completedMessage = if (details.isBlank()) message else "$message\n$details"
                 appLog.append("APK installer: ${completedMessage.take(300)}")
                 runCatching {
@@ -193,6 +220,7 @@ class ApkInstallForegroundService : Service() {
                     )
                     ApkInstallProvider.cleanup(applicationContext, session)
                 }
+                InstallHistory.finish(applicationContext, session, status, completedMessage, timeline.toList())
                 // Explicit, package-scoped broadcast for an installer screen still in view.
                 publishResult(session, ok, completedMessage)
                 appLog.append("APK notification: completion; " + notificationAvailability())
@@ -202,16 +230,26 @@ class ApkInstallForegroundService : Service() {
                         message, false
                     )
                 ) }.onFailure { Log.w("LocalAdbApkInstall", "Result notification unavailable", it) }
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                activeSession = null
-                busy.set(false)
-                stopSelf()
+                } finally {
+                    activeSession = null
+                    ownedSession = null
+                    busy.set(false)
+                    stopSelf()
+                }
             }
         }
         return START_NOT_STICKY
     }
 
+    private fun closeProgress(session: String) {
+        progress.finish(session) {
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            runCatching { notifications.cancel(ACTIVE_ID) }
+        }
+    }
+
     override fun onDestroy() {
+        ownedSession?.let(::closeProgress)
         scope.cancel()
         // The active coroutine releases the busy flag after its cleanup finishes.
         super.onDestroy()

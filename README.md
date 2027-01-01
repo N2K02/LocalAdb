@@ -214,3 +214,7 @@ Keep changes in experimental PR #1 until reviewed. Existing workflows provide
 test/lint, signed experimental and stable APKs, updater version guard and
 Dependabot. CI cannot verify OEM-specific behavior or third-party Shizuku
 client compatibility on physical devices.
+
+### Installation history
+
+Settings → Installation history stores recent LocalADB APK attempts privately on the device, with versions, method, timestamps, result and expandable details. Entries expire after 72 hours; expired records are pruned on access and by periodic WorkManager cleanup (Android may defer background work). No APK files, network URLs or release notes are retained. A pending attempt is not proof of successful installation.

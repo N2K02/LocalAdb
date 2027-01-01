@@ -75,6 +75,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         LiveUpdater.init(applicationContext)
+        InstallHistory.scheduleCleanup(applicationContext)
+        lifecycleScope.launch(Dispatchers.IO) { InstallHistory.read(applicationContext) }
         freshLaunch = savedInstanceState == null
         if (freshLaunch) {
             NativeShizukuManager.resumeAfterQuit()

@@ -8,7 +8,7 @@ import org.junit.Test
 
 class NavigationTest {
     @Test fun settingsSubpagesReturnToSettings() {
-        listOf(Page.ADB_CONNECTION, Page.STARTUP, Page.UPDATES).forEach {
+        listOf(Page.ADB_CONNECTION, Page.STARTUP, Page.INSTALL_HISTORY, Page.UPDATES).forEach {
             assertEquals(Page.SETTINGS, Navigation.back(it))
         }
     }
@@ -33,7 +33,7 @@ class NavigationTest {
         }
     }
     @Test fun settingsSubpagesCannotBecomeMainTabs() {
-        listOf(Page.ADB_CONNECTION, Page.STARTUP, Page.UPDATES, Page.COMMAND_LIBRARY).forEach { sub ->
+        listOf(Page.ADB_CONNECTION, Page.STARTUP, Page.INSTALL_HISTORY, Page.UPDATES, Page.COMMAND_LIBRARY).forEach { sub ->
             assertThrows(IllegalArgumentException::class.java) {
                 Navigation.selectTab(Page.HOME, sub)
             }
@@ -77,7 +77,7 @@ class NavigationTest {
         assertTrue(source.contains("currentIndex < mainTabs.lastIndex"))
         assertTrue(source.contains("currentIndex > 0"))
         assertTrue(source.contains("TabVisitHistory.pop(visitedTabs)"))
-        assertTrue(source.contains("Page.COMMAND_LIBRARY, Page.ADB_CONNECTION, Page.STARTUP, Page.UPDATES"))
+        assertTrue(source.contains("Page.COMMAND_LIBRARY, Page.ADB_CONNECTION, Page.STARTUP, Page.INSTALL_HISTORY, Page.UPDATES"))
     }
 
     @Test fun swipeDoesNotStealVerticalScrollOrHorizontalTerminalSelection() {

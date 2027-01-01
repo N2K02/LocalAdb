@@ -50,6 +50,7 @@ private fun iconFor(page: Page): ImageVector = when (page) {
     Page.SETTINGS -> Icons.Rounded.Settings
     Page.ADB_CONNECTION -> Icons.Rounded.Wifi
     Page.STARTUP -> Icons.Rounded.RestartAlt
+    Page.INSTALL_HISTORY -> Icons.Rounded.History
     Page.UPDATES -> Icons.Rounded.SystemUpdate
 }
 
@@ -61,6 +62,7 @@ private fun titleFor(page: Page): String = when (page) {
     Page.SETTINGS -> "Settings"
     Page.ADB_CONNECTION -> "ADB connection"
     Page.STARTUP -> "Start on boot"
+    Page.INSTALL_HISTORY -> "Installation history"
     Page.UPDATES -> "Updates"
 }
 
@@ -85,7 +87,7 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
 
     fun goBack() {
         when (page) {
-            Page.COMMAND_LIBRARY, Page.ADB_CONNECTION, Page.STARTUP, Page.UPDATES -> {
+            Page.COMMAND_LIBRARY, Page.ADB_CONNECTION, Page.STARTUP, Page.INSTALL_HISTORY, Page.UPDATES -> {
                 val parent = Navigation.back(page)
                 if (parent != Page.valueOf(visitedTabs.last())) {
                     visitedTabs = TabVisitHistory.select(visitedTabs, parent.name)
@@ -165,7 +167,7 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
                     icon = { Icon(Icons.Rounded.Terminal, contentDescription = "ADB shell") },
                     label = { Text("ADB") })
                 NavigationBarItem(
-                    selected = page in listOf(Page.SETTINGS, Page.ADB_CONNECTION, Page.STARTUP, Page.UPDATES),
+                    selected = page in listOf(Page.SETTINGS, Page.ADB_CONNECTION, Page.STARTUP, Page.INSTALL_HISTORY, Page.UPDATES),
                     onClick = { selectMainTab(Page.SETTINGS) },
                     icon = {
                         N2K02UpdateBadgedIcon(updates) {
@@ -219,6 +221,7 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
             Page.ADB_CONNECTION -> AdbConnectionPage(Modifier.padding(inset))
             Page.STARTUP -> StartupPage(Modifier.padding(inset))
             Page.APPS -> AppsPage(pageModifier)
+            Page.INSTALL_HISTORY -> InstallHistoryPage(Modifier.padding(inset))
             Page.UPDATES -> UpdatesPage(Modifier.padding(inset))
         }
         }
@@ -673,6 +676,14 @@ private fun SettingsPage(modifier: Modifier, hasUpdate: Boolean, onNavigate: (Pa
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
         Surface(shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column {
+        ListItem(headlineContent = { Text("Installation history") },
+            supportingContent = { Text("APK versions, results and details · Last 3 days") },
+            leadingContent = { Icon(Icons.Rounded.History, null) },
+            trailingContent = { Icon(Icons.Rounded.ChevronRight, null) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier.clickable { onNavigate(Page.INSTALL_HISTORY) })
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
         ListItem(
             headlineContent = { Text("Updates") },
             supportingContent = { Text(if (hasUpdate) "An update is available" else "Version and release channels") },
@@ -685,6 +696,7 @@ private fun SettingsPage(modifier: Modifier, hasUpdate: Boolean, onNavigate: (Pa
             },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             modifier = Modifier.clickable { onNavigate(Page.UPDATES) })
+        }
         }
     }
 }

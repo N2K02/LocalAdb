@@ -53,6 +53,8 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
     private var priorVersion: Long? = null
     private var priorUpdate: Long? = null
     private var pendingCleanup = false
+    private var apkFilename = ""
+    private var nativeAttempt = false
 
     fun start(input: Uri?) {
         if (started) return
@@ -65,6 +67,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
         }
         viewModelScope.launch {
             try {
+                apkFilename = withContext(Dispatchers.IO) { InstallHistory.filename(app, input) }
                 val (info, bytes) = withContext(Dispatchers.IO) {
                     ApkInstallProvider.cleanupExpired(app)
                     val output = ApkInstallProvider.file(app, session)
@@ -160,6 +163,9 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             putExtra(ApkInstallForegroundService.EXTRA_SESSION, session)
             putExtra(ApkInstallForegroundService.EXTRA_PACKAGE, state.value.packageName)
             putExtra(ApkInstallForegroundService.EXTRA_NAME, state.value.name)
+            putExtra("apk_filename", apkFilename)
+            putExtra("prior_name", state.value.installedVersion.orEmpty())
+            putExtra("target_name", state.value.version)
             state.value.targetVersionCode?.let { putExtra(ApkInstallForegroundService.EXTRA_TARGET_VERSION, it) }
             putExtra(ApkInstallForegroundService.EXTRA_BASELINE_UNKNOWN, state.value.installedVersionUnknown)
             priorVersion?.let { putExtra(ApkInstallForegroundService.EXTRA_OLD_VERSION, it) }
@@ -201,6 +207,9 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
     fun installing(native: Boolean = false) {
         if (state.value.phase != ApkInstallUiState.Phase.READY &&
             state.value.phase != ApkInstallUiState.Phase.PERMISSION) return
+        nativeAttempt = native
+        if (native) InstallHistory.begin(app, session, state.value.packageName, state.value.name, "Android installer",
+            apkFilename, state.value.installedVersion.orEmpty(), priorVersion, state.value.version, state.value.targetVersionCode)
         state.value = state.value.copy(phase = ApkInstallUiState.Phase.INSTALLING,
             message = "", isError = false, outcome = ApkInstallUiState.Outcome.NONE,
             activitySteps = listOf(timedStep(if (native) "Opening Android package installer" else "Starting Shizuku installation service")))
@@ -212,6 +221,10 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
     }
 
     fun resetReady(message: String, error: Boolean = false) {
+        if (nativeAttempt && error) {
+            InstallHistory.finish(app, session, "Failed", message, state.value.activitySteps)
+            nativeAttempt = false
+        }
         state.value = state.value.copy(phase = ApkInstallUiState.Phase.READY, message = message,
             isError = error, sourceDetails = "",
             outcome = if (error) ApkInstallUiState.Outcome.FAILED else ApkInstallUiState.Outcome.NONE)
@@ -254,6 +267,13 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
                 if (outcome == ApkInstallUiState.Outcome.FAILED) listOf(timedStep(text.take(180))) else emptyList()).takeLast(250),
             isError = outcome == ApkInstallUiState.Outcome.FAILED,
             sourceDetails = sourceDetails, outcome = outcome)
+        InstallHistory.finish(app, session, when (outcome) {
+            ApkInstallUiState.Outcome.SUCCESS -> "Installed"
+            ApkInstallUiState.Outcome.CANCELLED -> "Cancelled"
+            ApkInstallUiState.Outcome.UNVERIFIED -> "Not verified"
+            else -> "Failed"
+        }, listOf(text, sourceDetails).filter { it.isNotBlank() }.joinToString("\n"), state.value.activitySteps)
+        nativeAttempt = false
         appLog.append("APK installer: $text; " + sourceDetails.replace('\n', ' ').take(250))
         pendingCleanup = true
         // The installer has returned; no further content reads are expected.
