@@ -72,7 +72,7 @@ class NavigationTest {
     @Test fun swipeOnlyChangesMainTabsAndNeverQuitOrSubpages() {
         val source = java.io.File("src/main/java/dev/n2k02/localadb/LocalAdbScreen.kt")
             .readText()
-        assertTrue(source.contains("val mainTabs = listOf(Page.HOME, Page.APPS, Page.ADB, Page.SETTINGS)"))
+        assertTrue(source.contains("val mainTabs = remember { listOf(Page.HOME, Page.APPS, Page.ADB, Page.SETTINGS) }"))
         assertTrue(source.contains(".swipeTabNavigation("))
         assertTrue(source.contains("currentIndex < mainTabs.lastIndex"))
         assertTrue(source.contains("currentIndex > 0"))
