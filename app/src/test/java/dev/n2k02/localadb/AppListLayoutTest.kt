@@ -8,7 +8,7 @@ class AppListLayoutTest {
 
     @Test fun defaultShizukuAndCombinedMultiSelectFilters() {
         val code = source.readText()
-        assertTrue(code.contains("mutableStateOf(setOf(\"Shizuku\"))"))
+        assertTrue(code.contains("mutableStateOf(arrayListOf(\"Shizuku\"))"))
         assertTrue(code.contains("selectedTypes"))
         assertTrue(code.contains("selectedAccess"))
         assertTrue(code.contains("DropdownMenu("))

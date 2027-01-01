@@ -22,6 +22,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,7 +62,8 @@ internal enum class DashboardTone(val accent: Color) {
 @Composable
 internal fun LocalAdbVisualTheme(content: @Composable () -> Unit) {
     val original = MaterialTheme.colorScheme
-    val scheme = if (original.surface.luminance() > 0.5f) original else original.copy(
+    val scheme = remember(original) {
+        if (original.surface.luminance() > 0.5f) original else original.copy(
         background = Color(0xFF0C0E16),
         surface = Color(0xFF121520),
         surfaceContainerLowest = Color(0xFF0C0E16),
@@ -82,6 +85,7 @@ internal fun LocalAdbVisualTheme(content: @Composable () -> Unit) {
         errorContainer = Color(0xFF422B35),
         onErrorContainer = Color(0xFFFFADB7),
     )
+    }
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
@@ -119,7 +123,7 @@ internal fun ModernStatusChip(
     },
 ) {
     val shape = RoundedCornerShape(50)
-    val ink by animateColorAsState(tone.uiAccent, label = "status ink")
+    val ink by animateColorAsState(tone.uiAccent, animationSpec = tween(120), label = "status ink")
     Surface(
         modifier = modifier,
         shape = shape,

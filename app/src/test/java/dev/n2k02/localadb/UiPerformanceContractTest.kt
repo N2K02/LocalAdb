@@ -28,6 +28,28 @@ class UiPerformanceContractTest {
         }
     }
 
+    @Test fun pageStateIsRetainedWithoutKeepingPermissionScreensAlive() {
+        val screen = code("LocalAdbScreen.kt")
+        val apps = code("AppsPage.kt")
+        assertTrue(screen.contains("rememberSaveableStateHolder()"))
+        assertTrue(screen.contains("pageState.SaveableStateProvider(page.name)"))
+        assertTrue(apps.contains("var search by rememberSaveable"))
+        assertTrue(apps.contains("!loading && native.serviceReady"))
+        assertTrue(apps.contains("!loading && adb.connected"))
+        assertTrue(apps.contains("&& !registering"))
+        assertTrue(screen.contains("withFrameNanos { }"))
+    }
+
+    @Test fun summaryCacheCannotBeUsedForGrantDecisions() {
+        val source = code("AppAccessRepository.kt")
+        assertTrue(source.contains("FreshSummaryCache<Pair<Int, Int>>(5_000L)"))
+        assertTrue(source.contains("homeCounts.publish(generation"))
+        val mutation = source.substringAfter("suspend fun changeAndroidGrant(")
+        assertTrue(mutation.contains("invalidateDashboardCounts()"))
+        assertTrue(!mutation.contains("homeCounts.read("))
+        assertTrue(code("MainActivity.kt").contains("AppAccessRepository.invalidateDashboardCounts()"))
+    }
+
     @Test fun fullScanSharesEligibilityAndMemoizesPermissionMetadata() {
         val source = code("AppAccessRepository.kt")
         val list = source.substringAfter("suspend fun list(")

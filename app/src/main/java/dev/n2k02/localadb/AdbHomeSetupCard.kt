@@ -1,7 +1,7 @@
 package dev.n2k02.localadb
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -14,7 +14,7 @@ internal fun AdbHomeSetupCard() {
     val context = LocalContext.current
     val adb = remember(context.applicationContext) { SharedAdbHostAdapter.core(context) }
     AdbPageLifecycle(adb)
-    val state by adb.state.collectAsState()
+    val state by adb.state.collectAsStateWithLifecycle()
     if (state.connected) return
     AdbHomeSetupPage(adb, accessibilityEnabled =
         dev.n2k02.adb.core.SharedAdbPairingAccessibilityService.isEnabled(

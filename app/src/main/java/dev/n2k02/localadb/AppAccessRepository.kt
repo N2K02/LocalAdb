@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.content.pm.PermissionInfo
 import android.net.Uri
 import android.os.Process
+import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -132,6 +133,9 @@ internal object AppAccessPolicy {
 }
 
 internal object AppAccessRepository {
+    private val homeCounts = FreshSummaryCache<Pair<Int, Int>>(5_000L)
+    fun invalidateDashboardCounts() = homeCounts.invalidate()
+
     /**
      * Current Android user only. QUERY_ALL_PACKAGES makes eligible installed apps visible.
      * Shizuku authorization is intentionally UNKNOWN here: PackageManager does not expose
@@ -177,6 +181,8 @@ internal object AppAccessRepository {
     /** No labels, launch intents or grantability metadata needed on Home.
      * Counts still come from the same eligible packages and live Android readback. */
     suspend fun dashboardCounts(context: Context): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        homeCounts.read(SystemClock.elapsedRealtime())?.let { return@withContext it }
+        val generation = homeCounts.generation()
         val pm = context.packageManager
         var clients = 0
         var grants = 0
@@ -187,7 +193,9 @@ internal object AppAccessRepository {
                 pm.checkPermission(it, pkg.packageName) == PackageManager.PERMISSION_GRANTED
             }
         }
-        clients to grants
+        val counts = clients to grants
+        homeCounts.publish(generation, SystemClock.elapsedRealtime(), counts)
+        counts
     }
 
     suspend fun list(context: Context): List<AppAccess> = withContext(Dispatchers.IO) {
@@ -235,12 +243,15 @@ internal object AppAccessRepository {
         context: Context, packageName: String, permission: String, grant: Boolean,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         mutationMutex.withLock {
+            invalidateDashboardCounts()
             try {
                 Result.success(changeOne(context.applicationContext, packageName, permission, grant))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 Result.failure(error)
+            } finally {
+                invalidateDashboardCounts()
             }
         }
     }

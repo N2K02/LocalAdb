@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -66,11 +67,11 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
     var loading by remember { mutableStateOf(true) }
     var scanError by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
-    var search by remember { mutableStateOf("") }
-    var selectedTypes by remember { mutableStateOf(setOf<String>()) }
-    var selectedAccess by remember { mutableStateOf(setOf("Shizuku")) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var selectedTypes by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var selectedAccess by rememberSaveable { mutableStateOf(arrayListOf("Shizuku")) }
     var filtersOpen by remember { mutableStateOf(false) }
-    var descending by remember { mutableStateOf(false) }
+    var descending by rememberSaveable { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<PendingAndroidGrant?>(null) }
     var changing by remember { mutableStateOf<String?>(null) }
@@ -79,16 +80,19 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
     var shizukuChanging by remember { mutableStateOf<Int?>(null) }
 
     DisposableEffect(lifecycle) {
+        var registering = true
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) refresh++
+            if (event == Lifecycle.Event.ON_RESUME && !registering) refresh++
         }
         lifecycle.lifecycle.addObserver(observer)
+        registering = false
         onDispose { lifecycle.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(refresh, native.serviceReady) {
         loading = true
         scanError = null
         try {
+            withFrameNanos { }
             withContext(Dispatchers.IO) { NativeShizukuManager.refresh(context) }
             val discovered = AppAccessRepository.list(context)
             // Publish one coherent scan after the Binder readback. Do not briefly
@@ -109,7 +113,7 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
     }
 
     val visible = remember(apps, search, selectedTypes, selectedAccess, descending) {
-        AppAccessPolicy.filterSelection(apps, search, selectedTypes, selectedAccess, descending)
+        AppAccessPolicy.filterSelection(apps, search, selectedTypes.toSet(), selectedAccess.toSet(), descending)
     }
     val numberOfClients = remember(apps) { apps.count { it.shizukuClient } }
     val numberOfAndroidGrants = remember(apps) { apps.sumOf { it.grantedAdbPermissions.size } }
@@ -184,8 +188,7 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                                                 }
                                             },
                                             onClick = {
-                                                selectedTypes = if (kind in selectedTypes)
-                                                    selectedTypes - kind else selectedTypes + kind
+                                                selectedTypes = ArrayList(if (kind in selectedTypes) selectedTypes - kind else selectedTypes + kind)
                                             },
                                         )
                                     }
@@ -204,17 +207,15 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                                                     }
                                                 },
                                                 onClick = {
-                                                    selectedAccess = if (access in selectedAccess)
-                                                        selectedAccess - access
-                                                    else selectedAccess + access
+                                                    selectedAccess = ArrayList(if (access in selectedAccess) selectedAccess - access else selectedAccess + access)
                                                 },
                                             )
                                         }
                                     DropdownMenuItem(
                                         text = { Text("All apps · clear filters") },
                                         onClick = {
-                                            selectedTypes = emptySet()
-                                            selectedAccess = emptySet()
+                                            selectedTypes = arrayListOf()
+                                            selectedAccess = arrayListOf()
                                             filtersOpen = false
                                         },
                                     )
@@ -335,7 +336,7 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                                         CompactPermissionSwitch(
                                             accessibilityLabel = "Shizuku access for " + app.packageName,
                                             checked = grant == true,
-                                            enabled = native.serviceReady && grant != null &&
+                                            enabled = !loading && native.serviceReady && grant != null &&
                                                 shizukuChanging == null,
                                             onCheckedChange = { wanted ->
                                                 shizukuChanging = app.uid
@@ -383,7 +384,7 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         CompactPermissionSwitch(checked = granted,
-                                            enabled = adb.connected && grantable && changing == null,
+                                            enabled = !loading && adb.connected && grantable && changing == null,
                                             onCheckedChange = { wanted ->
                                                 pending = PendingAndroidGrant(app, permission, wanted)
                                             })

@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
+        AppAccessRepository.invalidateDashboardCounts()
         AndroidAutoPackageInstaller.onResume(this)
         LiveUpdater.onResume(this)
         // Handles permission approval from Android App Info without requiring

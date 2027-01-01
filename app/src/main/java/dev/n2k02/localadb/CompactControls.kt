@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 
 /** Single-line, low-profile search field shared by compact portrait pages. */
 @Composable
@@ -146,7 +147,7 @@ internal fun CompactPermissionSwitch(
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .offset(x = thumbOffset)
+                    .offset { IntOffset(thumbOffset.roundToPx(), 0) }
                     .size(17.dp)
                     .clip(CircleShape)
                     .background(thumb)

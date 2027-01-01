@@ -12,6 +12,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,7 +73,8 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
     }
     // Main tabs remember actual visit order, rather than always returning Home.
     var visitedTabs by rememberSaveable { mutableStateOf(listOf(Page.HOME.name)) }
-    val mainTabs = listOf(Page.HOME, Page.APPS, Page.ADB, Page.SETTINGS)
+    val mainTabs = remember { listOf(Page.HOME, Page.APPS, Page.ADB, Page.SETTINGS) }
+    val pageState = rememberSaveableStateHolder()
 
     fun selectMainTab(tab: Page) {
         val target = Navigation.selectTab(page, tab)
@@ -191,6 +193,8 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
                 canSwipeRight = currentIndex > 0,
             )
         } else Modifier.padding(inset)
+        // Retain only saveable UI state, never hidden active compositions.
+        pageState.SaveableStateProvider(page.name) {
         when (page) {
             Page.HOME -> HomePage(pageModifier)
             Page.ADB -> AdbConsolePage(
@@ -216,6 +220,7 @@ internal fun LocalAdbScreen(onQuit: () -> Unit) {
             Page.APPS -> AppsPage(pageModifier)
             Page.UPDATES -> UpdatesPage(Modifier.padding(inset))
         }
+        }
     }
 }
 
@@ -238,11 +243,12 @@ private fun HomePage(modifier: Modifier) {
     var appCounts by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     // Count real eligible installed apps, not invented screenshot values.
-    // Returning to Home re-enters composition and refreshes the live counts.
+    // Let the first frame render before optional package discovery.
     LaunchedEffect(shizuku.serviceReady) {
         if (!shizuku.serviceReady) LocalHelperDiagnostics.cancel()
         appCounts = null
         try {
+            withFrameNanos { }
             appCounts = AppAccessRepository.dashboardCounts(context.applicationContext)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -252,7 +258,7 @@ private fun HomePage(modifier: Modifier) {
     }
 
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        modifier = modifier.fillMaxSize().verticalScroll(remember { androidx.compose.foundation.ScrollState(0) })
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
