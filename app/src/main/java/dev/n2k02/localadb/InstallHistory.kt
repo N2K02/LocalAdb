@@ -65,6 +65,52 @@ internal object InstallHistory {
             write(c, rows)
         }.onFailure { android.util.Log.w("LocalAdbHistory", "Could not record result", it) }
     }
+    data class DeleteResult(val removed: Int, val retained: Int, val cleanupFailures: Int)
+
+    /** Exact private session files only; never delete an original provider URI or installed app.
+     * Pending attempts are fenced by age and live session ownership. Failed cleanup keeps the
+     * record so the user can retry; a late result cannot recreate a removed record.
+     */
+    @Synchronized fun delete(c: Context, id: String?, homeBusy: Boolean,
+        now: Long = System.currentTimeMillis()): DeleteResult {
+        require(id == null || ApkInstallPolicy.validSession(id))
+        val rows = load(c)
+        var removed = 0
+        var retained = 0
+        var failures = 0
+        val remaining = rows.filter { row ->
+            val session = row.optString("id")
+            if (id != null && session != id) return@filter true
+            if (!ApkInstallPolicy.validSession(session)) {
+                failures++
+                return@filter true
+            }
+            val home = row.optString("method").startsWith("Home ·")
+            val active = ApkInstallProvider.isSessionInUse(session) || (home && homeBusy)
+            if (!ApkInstallPolicy.canDeleteHistory(row.has("finished"), row.optLong("started"), now, active)) {
+                retained++
+                return@filter true
+            }
+            val popup = ApkInstallProvider.file(c, session)
+            val homeApk = AndroidAutoApkProvider.sessionFile(c, session)
+            val paths = listOf(popup, java.io.File(popup.parentFile, "$session.partial"), homeApk)
+            val grantsRevoked = listOf(ApkInstallProvider.uri(c, session), AndroidAutoApkProvider.uri(c, session))
+                .map { uri -> runCatching { c.revokeUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess }
+                .all { it }
+            val filesRemoved = paths.map { path -> runCatching { ApkInstallPolicy.deleteTemporaryFile(path) }.getOrDefault(false) }
+                .all { it }
+            if (grantsRevoked && filesRemoved) {
+                removed++
+                false
+            } else {
+                failures++
+                true
+            }
+        }
+        if (removed > 0) write(c, remaining)
+        return DeleteResult(removed, retained, failures)
+    }
+
     fun scheduleCleanup(c: Context) {
         runCatching { WorkManager.getInstance(c.applicationContext).enqueueUniquePeriodicWork(
             "localadb-install-history-expiry", ExistingPeriodicWorkPolicy.KEEP,

@@ -21,6 +21,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.text.DateFormat
@@ -48,6 +50,50 @@ internal fun InstallHistoryPage(modifier: Modifier = Modifier) {
         }
     }
     var query by rememberSaveable { mutableStateOf("") }
+    var deleteTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+    var feedback by rememberSaveable { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val homeState by AndroidAutoPackageInstaller.state.collectAsState()
+
+    deleteTarget?.let { target ->
+        val all = target == "*"
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(if (all) "Clear installation history?" else "Delete installation?") },
+            text = { Text("Remove " + (if (all) "all completed and abandoned records" else "this record") +
+                " and their temporary APK files. Active installations, installed apps and original APKs are kept.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteTarget = null
+                    deleting = true
+                    feedback = ""
+                    scope.launch {
+                        try {
+                            val homeBusy = AndroidAutoPackageInstaller.state.value.let { it.busy || it.pending }
+                            val result = withContext(Dispatchers.IO) {
+                                InstallHistory.delete(c, if (all) null else target, homeBusy)
+                            }
+                            val selectionCleaned = !all || AndroidAutoPackageInstaller.cleanupUnusedSelection(c)
+                            feedback = buildString {
+                                append("${result.removed} removed")
+                                if (result.retained > 0) append(" · ${result.retained} active or pending kept")
+                                val failed = result.cleanupFailures + if (selectionCleaned) 0 else 1
+                                if (failed > 0) append(" · $failed cleanup failures; retry")
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            feedback = "Could not clear history or temporary APK files. Retry."
+                        } finally {
+                            deleting = false
+                        }
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } }
+        )
+    }
     val filtered = remember(records, query) {
         records.filter { it.optString("name").contains(query, true) || it.optString("package").contains(query, true) }
     }
@@ -69,8 +115,18 @@ internal fun InstallHistoryPage(modifier: Modifier = Modifier) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                ModernStatusChip("${records.size} attempts", DashboardTone.NEUTRAL, compact = true)
+                Text("${records.size} attempts", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                IconButton(enabled = !deleting && records.isNotEmpty(), onClick = { deleteTarget = "*" }) {
+                    Icon(Icons.Rounded.DeleteSweep, "Delete all installation records and temporary APKs",
+                        tint = if (deleting || records.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.error)
+                }
             }
+        }
+        if (deleting || feedback.isNotBlank()) item {
+            Text(if (deleting) "Cleaning up…" else feedback, Modifier.padding(horizontal = 4.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (records.isNotEmpty()) item {
             OutlinedTextField(
@@ -93,13 +149,18 @@ internal fun InstallHistoryPage(modifier: Modifier = Modifier) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         items(filtered, key = { it.optString("id") }) { entry ->
-            InstallationHistoryRow(entry)
+            val id = entry.optString("id")
+            val active = ApkInstallProvider.isSessionInUse(id) ||
+                (entry.optString("method").startsWith("Home ·") && (homeState.busy || homeState.pending))
+            val canDelete = ApkInstallPolicy.validSession(id) && ApkInstallPolicy.canDeleteHistory(
+                entry.has("finished"), entry.optLong("started"), System.currentTimeMillis(), active)
+            InstallationHistoryRow(entry, canDelete && !deleting) { deleteTarget = id }
         }
     }
 }
 
 @Composable
-private fun InstallationHistoryRow(entry: JSONObject) {
+private fun InstallationHistoryRow(entry: JSONObject, canDelete: Boolean, onDelete: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val status = entry.optString("status").ifBlank { "Not verified" }
     val tone = installationHistoryTone(status)
@@ -124,8 +185,9 @@ private fun InstallationHistoryRow(entry: JSONObject) {
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.weight(1f)
                     .clickable(role = Role.Button, onClickLabel = if (expanded) "Hide installation details" else "Show installation details") {
                         expanded = !expanded
                     }
@@ -152,6 +214,11 @@ private fun InstallationHistoryRow(entry: JSONObject) {
                 Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                     contentDescription = null, modifier = Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+                IconButton(enabled = canDelete, onClick = onDelete) {
+                    Icon(Icons.Rounded.DeleteOutline, "Delete $name installation record",
+                        tint = if (canDelete) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             if (expanded) {
                 HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)

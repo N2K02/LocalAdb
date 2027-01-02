@@ -816,6 +816,16 @@ internal object AndroidAutoPackageInstaller {
         }
     }
 
+    // Called on Main, serialized with the Home selection/installation state. Do not
+    // remove an unrelated current selection, even when clearing all history.
+    internal fun cleanupUnusedSelection(context: Context): Boolean {
+        if (state.value.busy || state.value.pending || state.value.selectionAvailable ||
+            archive != null || task?.isActive == true || attempt != null || awaitingInstallApproval != null) return true
+        val selected = AndroidAutoApkProvider.file(context)
+        return listOf(selected, java.io.File(selected.parentFile, "selected.partial"))
+            .map { ApkInstallPolicy.deleteTemporaryFile(it) }.all { it }
+    }
+
     /** Discard a selected APK without stopping the Shizuku service.
      * Only the idle selection can be cleared; a running install must finish.
      */

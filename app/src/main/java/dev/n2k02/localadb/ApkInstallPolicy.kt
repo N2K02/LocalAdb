@@ -19,6 +19,10 @@ internal object ApkInstallPolicy {
     fun expiredTemporaryFile(modified: Long, now: Long, active: Boolean): Boolean =
         !active && modified > 0 && modified <= now && now - modified >= ABANDONED_APK_AGE_MS
 
+    /** A pending attempt can be removed only after the abandoned-session window. */
+    fun canDeleteHistory(finished: Boolean, started: Long, now: Long, active: Boolean): Boolean =
+        !active && (finished || expiredTemporaryFile(started, now, false))
+
     /** Only callers owning a fixed private cache path may invoke this. */
     fun deleteTemporaryFile(file: java.io.File): Boolean = !file.exists() || file.delete() || !file.exists()
 

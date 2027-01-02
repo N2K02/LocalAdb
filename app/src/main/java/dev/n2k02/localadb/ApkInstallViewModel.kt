@@ -50,6 +50,7 @@ internal data class ApkInstallUiState(
 internal class ApkInstallViewModel(application: Application) : AndroidViewModel(application) {
     val state = MutableStateFlow(ApkInstallUiState())
     val session: String = UUID.randomUUID().toString()
+    init { ApkInstallProvider.registerPopup(session) }
     private val app = getApplication<Application>()
     private var started = false
     private var priorVersion: Long? = null
@@ -341,6 +342,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
     override fun onCleared() {
         // Do not remove content while a system installer may still be reading it.
         if (state.value.phase != ApkInstallUiState.Phase.INSTALLING && !pendingCleanup) abandon()
+        ApkInstallProvider.unregisterPopup(session)
         super.onCleared()
     }
 }

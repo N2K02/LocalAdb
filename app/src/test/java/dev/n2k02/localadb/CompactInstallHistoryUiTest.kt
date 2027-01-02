@@ -15,6 +15,17 @@ class CompactInstallHistoryUiTest {
         }
     }
 
+    @Test fun deletionProtectsActiveAndRecentPendingAttempts() {
+        val now = 2_000_000L
+        val old = now - ApkInstallPolicy.ABANDONED_APK_AGE_MS
+        assertTrue(ApkInstallPolicy.canDeleteHistory(true, now, now, false))
+        assertFalse(ApkInstallPolicy.canDeleteHistory(true, now, now, true))
+        assertFalse(ApkInstallPolicy.canDeleteHistory(false, now, now, false))
+        assertFalse(ApkInstallPolicy.canDeleteHistory(false, old, now, true))
+        assertTrue(ApkInstallPolicy.canDeleteHistory(false, old, now, false))
+        assertFalse(ApkInstallPolicy.canDeleteHistory(false, 0, now, false))
+    }
+
     @Test fun versionTextRetainsAvailableVersionAndCode() {
         assertEquals("1.2 (12)", installationHistoryVersion("1.2", 12))
         assertEquals("1.2", installationHistoryVersion("1.2", null))
@@ -33,6 +44,8 @@ class CompactInstallHistoryUiTest {
             assertTrue(label, details.contains(label))
         }
         assertTrue(details.contains("optJSONArray(\"stages\")"))
-        assertFalse(source.contains("TextButton("))
+        assertFalse(source.contains("TextButton(onClick = { expanded"))
+        assertTrue(source.contains("Delete all installation records and temporary APKs"))
+        assertTrue(source.contains("DeleteOutline"))
     }
 }

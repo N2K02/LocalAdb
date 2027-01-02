@@ -14,6 +14,12 @@ import java.io.FileNotFoundException
 /** Isolated immutable APK snapshots. Each URI addresses one install session. */
 class ApkInstallProvider : ContentProvider() {
     companion object {
+        private val livePopups = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        internal fun registerPopup(session: String) { livePopups.add(session) }
+        internal fun unregisterPopup(session: String) { livePopups.remove(session) }
+        internal fun isSessionInUse(session: String): Boolean =
+            session in livePopups || ApkInstallForegroundService.isActiveSession(session)
+
         fun validSession(id: String): Boolean = ApkInstallPolicy.validSession(id)
         fun file(context: Context, session: String): File {
             require(validSession(session)) { "Invalid APK session" }
@@ -36,7 +42,7 @@ class ApkInstallProvider : ContentProvider() {
                 }
                 val id = candidate.name.removeSuffix(suffix)
                 if (validSession(id) && ApkInstallPolicy.expiredTemporaryFile(candidate.lastModified(), now,
-                        ApkInstallForegroundService.isActiveSession(id))) {
+                        isSessionInUse(id))) {
                     if (suffix == ".apk") runCatching { context.revokeUriPermission(uri(context, id), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                     ApkInstallPolicy.deleteTemporaryFile(candidate)
                 }
