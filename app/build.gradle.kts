@@ -1,4 +1,5 @@
 import java.security.MessageDigest
+import java.util.zip.ZipFile
 import org.gradle.api.tasks.testing.Test
 
 plugins {
@@ -251,7 +252,7 @@ val verifyExperimentalUpdaterArtifacts = tasks.register("verifyExperimentalUpdat
         }
         verify(updaterAar.singleFile, "e43e422e92539bf870eb2dd0bd4e2c20a121e082e5e4bb79f49e06c5e6b4451f", "updater")
         verify(networkAar.singleFile, "298842d3409e41eabb88a9b21e39bf59fed641d81588f48f4f8a75f93d39d8ed", "lightweight NetworkCore")
-        java.util.zip.ZipFile(updaterAar.singleFile).use { aar ->
+        ZipFile(updaterAar.singleFile).use { aar ->
             check(aar.entries().asSequence().none { it.name.endsWith("/libn2k02_updater_metadata.so") }) { "Obsolete updater metadata JNI present" }
         }
         val target = verifiedNetworkCoreAar.get().asFile

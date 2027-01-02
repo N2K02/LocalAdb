@@ -27,6 +27,12 @@ class PublicReleaseContract(unittest.TestCase):
             if '/test/' not in str(p):
                 self.assertNotIn('publishedSource = PublishedUpdateSource(', p.read_text(), str(p))
 
+    def test_gradle_zipfile_import_avoids_java_extension_shadowing(self):
+        build = (ROOT / 'app/build.gradle.kts').read_text()
+        self.assertIn('import java.util.zip.ZipFile', build)
+        self.assertIn('ZipFile(updaterAar.singleFile)', build)
+        self.assertNotIn('java.util.zip.ZipFile(', build)
+
     def test_exact_experimental_updater_exception_is_narrow(self):
         build = (ROOT / 'app/build.gradle.kts').read_text()
         settings = (ROOT / 'settings.gradle.kts').read_text()
