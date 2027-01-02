@@ -37,7 +37,7 @@ class ConnectionNamingContractTest {
         assertTrue(installer.contains("Installed using Shizuku shell"))
         assertFalse(card.contains("Direct ADB"))
         assertTrue(source("ApkInstallViewModel").contains("Shizuku is not ready"))
-        assertTrue(source("ApkInstallActivity").contains("Text(\"Shizuku\","))
+        assertTrue(source("ApkInstallActivity").contains("Text(\"Install with Shizuku\")"))
         assertTrue(source("ApkInstallForegroundService").contains("Installing via Shizuku"))
     }
 

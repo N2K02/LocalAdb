@@ -85,8 +85,28 @@ class ApkInstallContractTest {
         assertTrue(activity.contains("model.abandon()"))
         assertFalse(activity.contains("if (model.state.value.phase == ApkInstallUiState.Phase.INSTALLING) return"))
         assertFalse(activity.contains("MainActivity::class.java"))
-        assertTrue(activity.contains("state.packageName != packageName"))
+        assertTrue(activity.contains("ApkInstallPopupPolicy.canOpenInstalledApp("))
         assertTrue(activity.contains("getLaunchIntentForPackage(state.packageName)"))
+    }
+
+    @Test fun successfulInstallNeverAutomaticallyLaunchesTarget() {
+        val activity = File("src/main/java/dev/n2k02/localadb/ApkInstallActivity.kt").readText()
+        val service = File("src/main/java/dev/n2k02/localadb/ApkInstallForegroundService.kt").readText()
+        val model = File("src/main/java/dev/n2k02/localadb/ApkInstallViewModel.kt").readText()
+        val direct = File("src/main/java/dev/n2k02/localadb/DirectApkInstallService.kt").readText()
+        val result = activity.substringAfter("// Dismissal is the primary action.")
+            .substringBefore("ApkInstallUiState.Phase.INSTALLING ->")
+        assertTrue(result.indexOf("Button(onClick = close") in 0 until result.indexOf("ApkInstallPopupPolicy.canOpenInstalledApp"))
+        assertTrue(result.contains("OutlinedButton(onClick = {"))
+        assertTrue(result.contains("startActivity(launch)"))
+        assertEquals(1, Regex("startActivity\\(launch\\)").findAll(activity).count())
+        for (source in listOf(service, model, direct)) {
+            assertFalse(source.contains("getLaunchIntentForPackage"))
+            assertFalse(source.contains("startActivity("))
+            assertFalse(source.contains("am start"))
+        }
+        assertTrue(service.indexOf("ApkInstallProvider.cleanup(applicationContext, session)") <
+            service.lastIndexOf("publishResult(session, ok, completedMessage)"))
     }
 
     @Test fun eachApkSessionUsesUniqueConstrainedUri() {
@@ -183,7 +203,7 @@ class ApkInstallContractTest {
         assertTrue(code.contains("N2K02Theme"))
         assertTrue(code.contains("Dialog("))
         assertTrue(code.contains("usePlatformDefaultWidth = false"))
-        assertTrue(code.contains("Modifier.weight(1.38f)"))
+        assertTrue(code.contains("Text(\"Install with Shizuku\")"))
         assertTrue(code.contains("MaterialTheme.shapes.extraLarge"))
         assertTrue(code.contains("ActivityResultContracts.StartActivityForResult()"))
         assertTrue(code.contains("model.complete("))
