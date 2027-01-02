@@ -252,7 +252,8 @@ mod tests {
             let title = r.u64()?;
             let command = r.u64()?;
             let description = r.u64()?;
-            if !weight.is_finite() || weight <= 0.0 || (title | command | description) & !valid != 0 {
+            if !weight.is_finite() || weight <= 0.0 || (title | command | description) & !valid != 0
+            {
                 return None;
             }
             qualifying |= title | command;
@@ -344,14 +345,18 @@ mod tests {
                     (weight, title, command, description)
                 })
                 .collect();
-            let bonuses: Vec<_> = (0..count)
-                .map(|_| (random() % 32) as f64 / 8.0)
-                .collect();
+            let bonuses: Vec<_> = (0..count).map(|_| (random() % 32) as f64 / 8.0).collect();
             let apps = random() & valid;
             let target = (case % 2) as u32;
             let needed = (term_count as f64) * 4.0;
-            let p = packet(needed, apps, target, &terms, &bonuses,
-                (1 + case % MAX_RESULTS) as u32);
+            let p = packet(
+                needed,
+                apps,
+                target,
+                &terms,
+                &bonuses,
+                (1 + case % MAX_RESULTS) as u32,
+            );
             assert_eq!(rank(&p), reference_rank(&p), "case {case}");
         }
         for masks in [(1, 1, 1), (0, 1, 1), (0, 0, 1)] {
