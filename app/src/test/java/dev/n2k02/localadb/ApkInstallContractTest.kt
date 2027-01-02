@@ -134,6 +134,21 @@ class ApkInstallContractTest {
         assertTrue(vm.contains("ApkInstallPolicy.MAX_APK_BYTES"))
     }
 
+    @Test fun android17RestorePreventionStopsOnlyBeforeCommit() {
+        val direct = File("src/main/java/dev/n2k02/localadb/DirectApkInstallService.kt").readText()
+        val caller = File("src/main/java/dev/n2k02/localadb/AndroidAutoPackageInstaller.kt").readText()
+        assertTrue(caller.contains("val parsed = validateInstallCompatibility(context, file)"))
+        assertTrue(caller.contains("getPackagesForUid(info.uid)?.singleOrNull() == parsed.packageName"))
+        assertTrue(direct.contains("Binder.getCallingUid()"))
+        assertTrue(direct.contains("DirectInstallRestartPolicy.trustedCaller(callerPackages)"))
+        assertTrue(direct.contains("DirectInstallRestartPolicy.canStopTarget(target, thirdParty)"))
+        assertTrue(direct.contains("listOf(\"--pkg\", target)"))
+        val transfer = direct.indexOf("stage(\"pm install-write: completed\")")
+        val stop = direct.indexOf("runCommand(DirectInstallRestartPolicy.stopArgs(target)")
+        val commit = direct.indexOf("val outcome = runCommand(listOf(\"install-commit\", id))")
+        assertTrue(transfer >= 0 && transfer < stop && stop < commit)
+    }
+
     @Test fun directInstallUsesGeneratedAidlAndShellSessions() {
         val activity = File("src/main/java/dev/n2k02/localadb/ApkInstallActivity.kt").readText()
         val model = File("src/main/java/dev/n2k02/localadb/ApkInstallViewModel.kt").readText()
@@ -144,7 +159,8 @@ class ApkInstallContractTest {
         assertTrue(activity.contains("Native install"))
         assertTrue(model.contains("Shizuku.getUid() == Process.SHELL_UID"))
         assertTrue(caller.contains("IDirectApkInstallService.Stub.asInterface"))
-        assertTrue(caller.contains("installer.installApk(fd, file.length(), requestedInstaller.orEmpty(), callback)"))
+        assertTrue(caller.contains("installer.installApk(fd, file.length(), requestedInstaller.orEmpty(),"))
+        assertTrue(caller.contains("parsed.packageName, stopBeforeCommit, callback)"))
         assertTrue(caller.contains("installer.serviceUid == Process.SHELL_UID"))
         assertTrue(helper.contains("IDirectApkInstallService.Stub()"))
         assertTrue(helper.contains("Process.myUid() == Process.SHELL_UID"))

@@ -579,10 +579,23 @@ internal object AndroidAutoPackageInstaller {
         check(Shizuku.pingBinder() && Shizuku.getUid() == Process.SHELL_UID) {
             "Shizuku shell authorization unavailable"
         }
+        // Derive the stop target from the private APK, never from an incoming intent or label.
+        val parsed = validateInstallCompatibility(context, file)
+        val existing = packageInfo(context, parsed.packageName)?.applicationInfo
+        val exclusiveUid = existing?.let { info ->
+            context.packageManager.getPackagesForUid(info.uid)?.singleOrNull() == parsed.packageName
+        } ?: false
+        val stopBeforeCommit = DirectInstallRestartPolicy.shouldStop(
+            Build.VERSION.SDK_INT, Process.myUid(), parsed.packageName, context.packageName,
+            existing != null, existing?.let {
+                it.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or
+                    android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+            } ?: false, exclusiveUid
+        )
         val requestedInstaller = DirectInstallAttribution.requestedInstaller(context)
         val args = Shizuku.UserServiceArgs(ComponentName(context, DirectApkInstallService::class.java))
             .tag("direct-apk-aidl-v3")
-            .version(5)
+            .version(6)
             .processNameSuffix("apk_aidl_v3")
             .daemon(false)
         val attached = CompletableDeferred<IBinder>()
@@ -610,7 +623,8 @@ internal object AndroidAutoPackageInstaller {
                 }
             }
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-                installer.installApk(fd, file.length(), requestedInstaller.orEmpty(), callback)
+                installer.installApk(fd, file.length(), requestedInstaller.orEmpty(),
+                    parsed.packageName, stopBeforeCommit, callback)
             }
         } finally {
             withContext(NonCancellable) {

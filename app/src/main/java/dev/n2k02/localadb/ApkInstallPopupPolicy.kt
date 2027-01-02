@@ -12,6 +12,8 @@ internal object ApkInstallPopupPolicy {
     fun isFinalizing(stage: String?): Boolean = stage?.let {
         it.contains("pm install-write: completed") ||
             it.contains("pm install-commit") ||
+            it.contains("Closing app before package update") ||
+            it.contains("App closed before package update") ||
             it.contains("Verifying installed package") ||
             it.contains("Shizuku shell installer returned") ||
             it.contains("ADB package manager returned")
@@ -27,6 +29,8 @@ internal object ApkInstallPopupPolicy {
             detail.startsWith("pm install-create") -> "Preparing installation"
             detail.startsWith("pm install-write: completed") -> "APK transferred"
             detail.startsWith("pm install-write") -> "Transferring APK"
+            detail.startsWith("Closing app before") ||
+                detail.startsWith("App closed before") -> "Closing app before update"
             detail.startsWith("pm install-commit") -> "Applying package"
             detail.startsWith("Verifying installed package") ||
                 detail.startsWith("Shizuku shell installer returned") ||

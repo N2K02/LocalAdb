@@ -1,5 +1,6 @@
 package dev.n2k02.localadb
 
+import android.os.Binder
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.system.Os
@@ -11,7 +12,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Shizuku UserService following the upstream AIDL Stub pattern.
- * Only APK FD + length may be supplied; all shell arguments are fixed.
+ * Only the LocalADB UID may request a verified APK session; no generic shell endpoint.
  * Runs as shell UID, with pm installation sessions for structured results.
  */
 class DirectApkInstallService : IDirectApkInstallService.Stub() {
@@ -24,23 +25,41 @@ class DirectApkInstallService : IDirectApkInstallService.Stub() {
 
     override fun installApk(
         apk: ParcelFileDescriptor?, length: Long, installerPackageName: String?,
-        callback: IInstallProgressCallback?
+        targetPackage: String?, stopBeforeCommit: Boolean, callback: IInstallProgressCallback?
     ): String {
         check(Process.myUid() == Process.SHELL_UID) { "Direct Shizuku install requires Android shell UID" }
         requireNotNull(apk) { "APK descriptor missing" }
         require(length in 1..ApkInstallPolicy.MAX_APK_BYTES) { "Invalid APK size" }
         check(Os.fstat(apk.fileDescriptor).st_size == length) { "APK size changed" }
 
-        // Never accept arbitrary package names or shell arguments from Binder callers.
+        // Binder is directly exposed to the authorized LocalADB process by Shizuku.
+        // Fence the new package-specific operation to the primary-user LocalADB UID.
+        val callerUid = Binder.getCallingUid()
+        val target = requireNotNull(targetPackage)
+        require(DirectInstallRestartPolicy.validPackage(target)) { "Invalid APK package" }
         val createArgs = DirectInstallAttribution.sessionCreateArgs(
             installerPackageName?.ifBlank { null }
-        )
+        ) + listOf("--pkg", target)
         fun stage(value: String) {
             runCatching { callback?.onStage(value) }
             Log.i(TAG, value)
         }
         var session: String? = null
         try {
+            if (stopBeforeCommit) {
+                check(DirectInstallRestartPolicy.primaryAppUid(callerUid)) {
+                    "Package-update stop is restricted to the primary user"
+                }
+                val callerPackages = runCommand(listOf("list", "packages", "--user", "0",
+                    "--uid", callerUid.toString()))
+                check(DirectInstallRestartPolicy.trustedCaller(callerPackages)) {
+                    "Package-update stop requires the exclusive LocalADB UID"
+                }
+                val thirdParty = runCommand(listOf("list", "packages", "-3", "--user", "0", target))
+                check(DirectInstallRestartPolicy.canStopTarget(target, thirdParty)) {
+                    "Package-update stop requires the selected installed third-party app"
+                }
+            }
             stage("pm install-create: starting")
             val created = runCommand(createArgs)
             val id = Regex("""\[(\d+)\]""").find(created)?.groupValues?.get(1)
@@ -79,6 +98,13 @@ class DirectApkInstallService : IDirectApkInstallService.Stub() {
             }
             stage("pm install-write: 100% transferred")
             stage("pm install-write: completed")
+            if (stopBeforeCommit) {
+                // Android 17 can restore a task when its app is killed by package replacement.
+                // Stop it only after the APK transfer succeeds, before the replacement starts.
+                stage("Closing app before package update")
+                runCommand(DirectInstallRestartPolicy.stopArgs(target), "/system/bin/am")
+                stage("App closed before package update")
+            }
             stage("pm install-commit: starting")
             val outcome = runCommand(listOf("install-commit", id))
             check(outcome.contains("Success", ignoreCase = true)) {
@@ -96,8 +122,8 @@ class DirectApkInstallService : IDirectApkInstallService.Stub() {
         }
     }
 
-    private fun runCommand(args: List<String>): String {
-        val process = ProcessBuilder(listOf("/system/bin/pm") + args)
+    private fun runCommand(args: List<String>, executable: String = "/system/bin/pm"): String {
+        val process = ProcessBuilder(listOf(executable) + args)
             .redirectErrorStream(true).start()
         return try { runBounded(process) { process.outputStream.close() } } finally {
             if (process.isAlive) process.destroyForcibly()

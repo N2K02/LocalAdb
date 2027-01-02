@@ -7,5 +7,5 @@ import dev.n2k02.localadb.IInstallProgressCallback;
 interface IDirectApkInstallService {
     void destroy() = 16777114;
     int getServiceUid() = 1;
-    String installApk(in ParcelFileDescriptor apk, long length, String installerPackageName, IInstallProgressCallback callback) = 2;
+    String installApk(in ParcelFileDescriptor apk, long length, String installerPackageName, String targetPackage, boolean stopBeforeCommit, IInstallProgressCallback callback) = 2;
 }
