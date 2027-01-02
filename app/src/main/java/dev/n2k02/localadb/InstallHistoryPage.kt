@@ -62,7 +62,9 @@ internal fun InstallHistoryPage(modifier: Modifier = Modifier) {
             onDismissRequest = { deleteTarget = null },
             title = { Text(if (all) "Clear installation history?" else "Delete installation?") },
             text = { Text("Remove " + (if (all) "all completed and abandoned records" else "this record") +
-                " and their temporary APK files. Active installations, installed apps and original APKs are kept.") },
+                " and their temporary APK files." +
+                (if (all) " Abandoned installer files are also cleaned up." else "") +
+                " Active installations, installed apps and original APKs are kept.") },
             confirmButton = {
                 TextButton(onClick = {
                     deleteTarget = null
@@ -76,7 +78,8 @@ internal fun InstallHistoryPage(modifier: Modifier = Modifier) {
                             }
                             val selectionCleaned = !all || AndroidAutoPackageInstaller.cleanupUnusedSelection(c)
                             feedback = buildString {
-                                append("${result.removed} removed")
+                                append("${result.removed} records removed")
+                                if (result.abandonedFiles > 0) append(" · ${result.abandonedFiles} abandoned files removed")
                                 if (result.retained > 0) append(" · ${result.retained} active or pending kept")
                                 val failed = result.cleanupFailures + if (selectionCleaned) 0 else 1
                                 if (failed > 0) append(" · $failed cleanup failures; retry")
@@ -117,9 +120,9 @@ internal fun InstallHistoryPage(modifier: Modifier = Modifier) {
                 }
                 Text("${records.size} attempts", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                IconButton(enabled = !deleting && records.isNotEmpty(), onClick = { deleteTarget = "*" }) {
+                IconButton(enabled = !deleting, onClick = { deleteTarget = "*" }) {
                     Icon(Icons.Rounded.DeleteSweep, "Delete all installation records and temporary APKs",
-                        tint = if (deleting || records.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (deleting) MaterialTheme.colorScheme.onSurfaceVariant
                             else MaterialTheme.colorScheme.error)
                 }
             }

@@ -65,7 +65,8 @@ internal object InstallHistory {
             write(c, rows)
         }.onFailure { android.util.Log.w("LocalAdbHistory", "Could not record result", it) }
     }
-    data class DeleteResult(val removed: Int, val retained: Int, val cleanupFailures: Int)
+    data class DeleteResult(val removed: Int, val retained: Int, val cleanupFailures: Int,
+        val abandonedFiles: Int = 0)
 
     /** Exact private session files only; never delete an original provider URI or installed app.
      * Pending attempts are fenced by age and live session ownership. Failed cleanup keeps the
@@ -108,7 +109,29 @@ internal object InstallHistory {
             }
         }
         if (removed > 0) write(c, remaining)
-        return DeleteResult(removed, retained, failures)
+        // Bulk cleanup also removes expired unrecorded snapshots left by process death.
+        // Recent files and all retained history IDs are protected.
+        var abandonedFiles = 0
+        if (id == null) {
+            val protected = remaining.map { it.optString("id") }.toSet()
+            for (home in listOf(false, true)) {
+                if (home && homeBusy) continue
+                val directory = java.io.File(c.cacheDir, if (home) "android_auto_installer" else "apk_install")
+                val candidates = directory.listFiles() ?: emptyArray()
+                for (candidate in candidates) {
+                    val session = ApkInstallPolicy.temporarySession(candidate.name, allowPartial = !home) ?: continue
+                    if (session in protected || !ApkInstallPolicy.expiredTemporaryFile(
+                            candidate.lastModified(), now, ApkInstallProvider.isSessionInUse(session))) continue
+                    val revoked = if (candidate.name.endsWith(".apk")) runCatching {
+                        val uri = if (home) AndroidAutoApkProvider.uri(c, session) else ApkInstallProvider.uri(c, session)
+                        c.revokeUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }.isSuccess else true
+                    val deleted = runCatching { ApkInstallPolicy.deleteTemporaryFile(candidate) }.getOrDefault(false)
+                    if (revoked && deleted) abandonedFiles++ else failures++
+                }
+            }
+        }
+        return DeleteResult(removed, retained, failures, abandonedFiles)
     }
 
     fun scheduleCleanup(c: Context) {

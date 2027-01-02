@@ -19,6 +19,16 @@ internal object ApkInstallPolicy {
     fun expiredTemporaryFile(modified: Long, now: Long, active: Boolean): Boolean =
         !active && modified > 0 && modified <= now && now - modified >= ABANDONED_APK_AGE_MS
 
+    /** Only UUID-named installer artifacts; never follow a supplied path or delete arbitrary cache files. */
+    fun temporarySession(name: String, allowPartial: Boolean): String? {
+        val suffix = when {
+            name.endsWith(".apk") -> ".apk"
+            allowPartial && name.endsWith(".partial") -> ".partial"
+            else -> return null
+        }
+        return name.removeSuffix(suffix).takeIf(::validSession)
+    }
+
     /** A pending attempt can be removed only after the abandoned-session window. */
     fun canDeleteHistory(finished: Boolean, started: Long, now: Long, active: Boolean): Boolean =
         !active && (finished || expiredTemporaryFile(started, now, false))

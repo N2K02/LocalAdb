@@ -26,6 +26,16 @@ class CompactInstallHistoryUiTest {
         assertFalse(ApkInstallPolicy.canDeleteHistory(false, 0, now, false))
     }
 
+    @Test fun cleanupRecognizesOnlyExactPrivateSessionFilenames() {
+        val id = "12345678-1234-1234-1234-123456789abc"
+        assertEquals(id, ApkInstallPolicy.temporarySession("$id.apk", false))
+        assertEquals(id, ApkInstallPolicy.temporarySession("$id.partial", true))
+        assertNull(ApkInstallPolicy.temporarySession("$id.partial", false))
+        for (name in listOf("selected.apk", "other.apk", "../$id.apk", "$id.apk.bak", "$id/APK.apk")) {
+            assertNull(ApkInstallPolicy.temporarySession(name, true))
+        }
+    }
+
     @Test fun versionTextRetainsAvailableVersionAndCode() {
         assertEquals("1.2 (12)", installationHistoryVersion("1.2", 12))
         assertEquals("1.2", installationHistoryVersion("1.2", null))
