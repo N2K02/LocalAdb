@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
@@ -40,9 +39,9 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.material3.Surface
@@ -73,6 +72,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
@@ -83,6 +84,29 @@ import dev.n2k02.theme.N2K02Theme
 class ApkInstallActivity : ComponentActivity() {
     private lateinit var model: ApkInstallViewModel
     private val closing = mutableStateOf(false)
+    private var pickerPending by mutableStateOf(false)
+    private val apkPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        pickerPending = false
+        if (uri != null && !closing.value) model.selectAgain(uri)
+    }
+
+    private fun chooseApkAgain() {
+        if (pickerPending || closing.value) return
+        pickerPending = true
+        try {
+            // Some Downloads providers label APKs as generic binary or ZIP. The
+            // actual staged archive is validated; MIME alone is not trusted.
+            apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "application/zip"))
+        } catch (_: Exception) {
+            pickerPending = false
+            model.pickerUnavailable()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("apk_picker_pending", pickerPending)
+        super.onSaveInstanceState(outState)
+    }
 
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -164,15 +188,24 @@ class ApkInstallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         model = ViewModelProvider(this)[ApkInstallViewModel::class.java]
+        pickerPending = savedInstanceState?.getBoolean("apk_picker_pending") == true
         val uri = when (intent?.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> {
-                @Suppress("DEPRECATION")
-                intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+                val shared = runCatching {
+                    if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                    else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+                    }
+                }.getOrNull()
+                shared ?: intent.clipData?.takeIf { it.itemCount == 1 }?.getItemAt(0)?.uri
             }
             else -> null
         }
-        model.start(uri)
+        // On process recreation while Files is open, do not race the original
+        // inaccessible URI against the new user-selected result.
+        model.start(if (pickerPending) null else uri)
         setContent {
             N2K02Theme {
                 val state by model.state.collectAsState()
@@ -186,6 +219,7 @@ class ApkInstallActivity : ComponentActivity() {
         val working = state.phase == ApkInstallUiState.Phase.STAGING
         val ready = state.phase == ApkInstallUiState.Phase.READY
         val close = { closeInstaller() }
+        val shizuku by NativeShizukuManager.state.collectAsState()
         var showMore by rememberSaveable(state.phase.name) { mutableStateOf(false) }
         // Remove both the dialog dim layer and any dim inherited from its window.
         Dialog(
@@ -213,18 +247,19 @@ class ApkInstallActivity : ComponentActivity() {
             }
             Surface(
                 modifier = Modifier
-                    .fillMaxWidth(0.96f)
-                    .widthIn(max = 540.dp)
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth(0.92f)
                     .wrapContentHeight(),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = MaterialTheme.shapes.extraLarge,
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)),
                 tonalElevation = 6.dp
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)
-                        .heightIn(max = 680.dp).verticalScroll(rememberScrollState()),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)
+                        .heightIn(max = 680.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -235,323 +270,344 @@ class ApkInstallActivity : ComponentActivity() {
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(10.dp).size(24.dp))
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("LocalADB", style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold)
-                            Text(when (state.phase) {
-                                ApkInstallUiState.Phase.STAGING -> "Preparing APK"
-                                ApkInstallUiState.Phase.READY -> "Ready to install"
-                                ApkInstallUiState.Phase.PERMISSION -> "Allow installation"
-                                ApkInstallUiState.Phase.INSTALLING -> "Installing package"
-                                ApkInstallUiState.Phase.RESULT -> if (state.outcome == ApkInstallUiState.Outcome.SUCCESS)
-                                    "Installation complete" else "Installation finished"
-                                ApkInstallUiState.Phase.ERROR -> "Unable to open APK"
-                            }, style = MaterialTheme.typography.bodyMedium,
+                        Text("APK Installer", modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold)
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Image(painterResource(R.drawable.ic_localadb), contentDescription = null,
+                                modifier = Modifier.size(18.dp))
+                            Text("LocalADB", style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    if (state.phase == ApkInstallUiState.Phase.RESULT) {
-                        Surface(modifier = Modifier.fillMaxWidth(),
-                            color = if (state.outcome == ApkInstallUiState.Outcome.SUCCESS)
-                                MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.errorContainer,
-                            shape = MaterialTheme.shapes.extraLarge) {
-                            Row(modifier = Modifier.padding(16.dp),
+                    // Keep actions visible while long app names, details or logs scroll.
+                    Column(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (working) {
+                            Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Icon(if (state.outcome == ApkInstallUiState.Outcome.SUCCESS)
-                                        Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                                    contentDescription = null, modifier = Modifier.size(32.dp),
-                                    tint = if (state.outcome == ApkInstallUiState.Outcome.SUCCESS)
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    else MaterialTheme.colorScheme.onErrorContainer)
-                                Column {
-                                    Text(if (state.outcome == ApkInstallUiState.Outcome.SUCCESS)
-                                            "Successfully installed" else "Installation finished",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold)
-                                    Text(state.name.ifBlank { state.packageName },
-                                        style = MaterialTheme.typography.bodyMedium)
-                                }
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                Text("Processing APK", style = MaterialTheme.typography.bodyMedium)
                             }
                         }
-                    }
-
-                    if (working) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                            Text("Processing APK", style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    if (state.packageName.isNotBlank()) {
-                        val apkIcon = remember(state.packageName, model.session) {
-                            runCatching {
-                                val archive = ApkInstallProvider.file(this@ApkInstallActivity, model.session)
-                                val parsed = packageManager.getPackageArchiveInfo(archive.absolutePath, 0)
-                                parsed?.applicationInfo?.let { info ->
-                                    info.sourceDir = archive.absolutePath
-                                    info.publicSourceDir = archive.absolutePath
-                                    packageManager.getApplicationIcon(info).toBitmap(64, 64).asImageBitmap()
-                                }
-                            }.getOrNull()
-                        }
-                        ElevatedCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.large
-                        ) {
+                        if (state.packageName.isNotBlank() && state.phase != ApkInstallUiState.Phase.RESULT) {
+                            val apkIcon = remember(state.packageName, model.session) {
+                                runCatching {
+                                    val archive = ApkInstallProvider.file(this@ApkInstallActivity, model.session)
+                                    val parsed = packageManager.getPackageArchiveInfo(archive.absolutePath, 0)
+                                    parsed?.applicationInfo?.let { info ->
+                                        info.sourceDir = archive.absolutePath
+                                        info.publicSourceDir = archive.absolutePath
+                                        packageManager.getApplicationIcon(info).toBitmap(64, 64).asImageBitmap()
+                                    }
+                                }.getOrNull()
+                            }
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Surface(
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHighest
-                                ) {
+                                Surface(shape = MaterialTheme.shapes.large,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                                     if (apkIcon != null) {
-                                        Image(
-                                            bitmap = apkIcon,
-                                            contentDescription = "Application icon",
-                                            modifier = Modifier.size(64.dp)
-                                        )
+                                        Image(bitmap = apkIcon, contentDescription = "Application icon",
+                                            modifier = Modifier.size(56.dp))
                                     } else {
-                                        Icon(
-                                            Icons.Rounded.InstallMobile,
+                                        Icon(Icons.Rounded.InstallMobile,
                                             contentDescription = "Application icon unavailable",
-                                            modifier = Modifier.padding(12.dp).size(40.dp)
-                                        )
+                                            modifier = Modifier.padding(12.dp).size(32.dp))
                                     }
                                 }
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
+                                Column(modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(state.name.ifBlank { state.packageName },
                                         style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.SemiBold)
-                                    Text(state.packageName,
-                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(state.packageName, style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(
-                                        "Installed: " + when {
+                                    Text(when {
+                                        state.installedVersionUnknown -> "Current version unavailable"
+                                        state.installedVersionCode == null -> "New installation"
+                                        state.targetVersionCode == null -> "Version comparison unavailable"
+                                        state.targetVersionCode > state.installedVersionCode -> "Update"
+                                        state.targetVersionCode < state.installedVersionCode -> "Downgrade"
+                                        else -> "Reinstall / same version code"
+                                    }, style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Surface(modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Installed: ", style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(when {
                                             state.installedVersionUnknown -> "Unavailable"
                                             state.installedVersionCode == null -> "Not installed"
                                             !state.installedVersion.isNullOrBlank() -> state.installedVersion
                                             else -> "Code ${state.installedVersionCode}"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        "APK: " + state.version.ifBlank {
+                                        }, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    Text("→", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("APK: ", style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(state.version.ifBlank {
                                             state.targetVersionCode?.let { "Code $it" } ?: "Unknown"
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        when {
-                                            state.installedVersionUnknown -> "Current version unavailable"
-                                            state.installedVersionCode == null -> "New installation"
-                                            state.targetVersionCode == null -> "Version comparison unavailable"
-                                            state.targetVersionCode > state.installedVersionCode -> "Update"
-                                            state.targetVersionCode < state.installedVersionCode -> "Downgrade"
-                                            else -> "Reinstall / same version code"
-                                        },
+                                        }, style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
+                        if (ready) {
+                            Row(modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(if (shizuku.serviceReady) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                                    contentDescription = null, modifier = Modifier.size(20.dp),
+                                    tint = if (shizuku.serviceReady) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.error)
+                                Text(if (shizuku.serviceReady) "Shizuku ready" else "Shizuku not ready",
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (shizuku.serviceReady) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.error)
+                                Text("${"%.1f".format(state.size / 1048576.0)} MB",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (state.installedVersionCode != null) {
+                                Text("App data is retained on compatible updates.",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        if (state.phase == ApkInstallUiState.Phase.RESULT) {
+                            val success = state.outcome == ApkInstallUiState.Outcome.SUCCESS
+                            val resultTitle = when (state.outcome) {
+                                ApkInstallUiState.Outcome.SUCCESS -> "Successfully installed"
+                                ApkInstallUiState.Outcome.CANCELLED -> "Installation cancelled"
+                                ApkInstallUiState.Outcome.UNVERIFIED -> "Installation not verified"
+                                else -> "Installation failed"
+                            }
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(shape = MaterialTheme.shapes.extraLarge,
+                                    color = if (success) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.errorContainer) {
+                                    Icon(if (success) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                                        contentDescription = null,
+                                        modifier = Modifier.padding(14.dp).size(36.dp),
+                                        tint = if (success) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onErrorContainer)
+                                }
+                                Text(resultTitle, style = MaterialTheme.typography.titleLarge,
+                                    textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
+                                Text(state.name.ifBlank { state.packageName },
+                                    style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                                if (success) {
+                                    Text(if (state.version.isBlank()) "Installation verified"
+                                        else "Verified · ${state.version}",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.bodyMedium)
+                                    Text("Done closes the installer without opening the app.",
+                                        style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else if (state.message.isNotBlank()) {
+                                    Text(state.message, style = MaterialTheme.typography.bodyMedium,
+                                        textAlign = TextAlign.Center)
+                                }
+                            }
+                        }
+                        if (state.phase == ApkInstallUiState.Phase.INSTALLING) {
+                            notificationProblem()?.let { problem ->
+                                Text(problem, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error)
+                                TextButton(onClick = ::openAppNotificationSettings) {
+                                    Text("Notification settings")
+                                }
+                            }
+                        }
+                        if (state.phase == ApkInstallUiState.Phase.PERMISSION) {
+                            Text("Allow LocalADB to install apps from this source in Android settings.",
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                        if (state.phase == ApkInstallUiState.Phase.INSTALLING) {
+                            val transferPercent = ApkInstallPopupPolicy.transferPercent(state.activitySteps)
+                            val finalizing = ApkInstallPopupPolicy.isFinalizing(state.activitySteps.lastOrNull())
+                            val stageLabel = ApkInstallPopupPolicy.stageLabel(state.activitySteps.lastOrNull())
+                            Column(modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (finalizing) "Finalizing package installation" else stageLabel,
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.titleMedium)
+                                    if (transferPercent != null && !finalizing) {
+                                        Text("$transferPercent%", color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                                if (transferPercent != null && !finalizing) {
+                                    LinearProgressIndicator(
+                                        progress = { transferPercent.coerceIn(0, 100) / 100f },
+                                        modifier = Modifier.fillMaxWidth())
+                                    Text("APK transfer · package commit is separate",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text("${"%.1f".format(state.size / 1048576.0)} MB",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
+                                if (finalizing) {
+                                    Text(stageLabel, style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
-                    }
-                    if (state.phase == ApkInstallUiState.Phase.INSTALLING) {
-                        notificationProblem()?.let { problem ->
-                            Text(problem, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error)
-                            TextButton(onClick = ::openAppNotificationSettings) {
-                                Text("Notification settings")
+                        if (ready || state.phase == ApkInstallUiState.Phase.INSTALLING ||
+                            state.phase == ApkInstallUiState.Phase.RESULT) {
+                            TextButton(onClick = {
+                                showMore = !showMore
+                                appLog.append("APK popup: details " + if (showMore) "expanded" else "collapsed")
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(if (showMore) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(if (showMore) "Show less" else if (ready) "APK details · Show more" else "Installation details · Show more")
                             }
                         }
-                    }
-                    if (state.phase == ApkInstallUiState.Phase.PERMISSION) {
-                        Text("Allow LocalADB to install apps from this source in Android settings.",
-                            style = MaterialTheme.typography.bodyMedium)
-                    }
-                    if (state.phase == ApkInstallUiState.Phase.INSTALLING ||
-                        (state.phase == ApkInstallUiState.Phase.RESULT && showMore)) {
-                        ElevatedCard(modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.extraLarge) {
-                            Column(modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Live activity", style = MaterialTheme.typography.titleMedium,
+                        if (ready && showMore) {
+                            Surface(modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                                Column(modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Package: ${state.packageName}", style = MaterialTheme.typography.bodySmall)
+                                    state.installedVersionCode?.let { Text("Installed version code: $it",
+                                        style = MaterialTheme.typography.bodySmall) }
+                                    state.targetVersionCode?.let { Text("APK version code: $it",
+                                        style = MaterialTheme.typography.bodySmall) }
+                                }
+                            }
+                        }
+                        if ((state.phase == ApkInstallUiState.Phase.INSTALLING && showMore) ||
+                            (state.phase == ApkInstallUiState.Phase.RESULT && showMore)) {
+                            Surface(modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                shape = MaterialTheme.shapes.large) {
+                                Column(modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Live activity", style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold)
-                                    val status = when {
-                                        state.phase == ApkInstallUiState.Phase.INSTALLING -> "RUNNING"
-                                        state.outcome == ApkInstallUiState.Outcome.SUCCESS -> "COMPLETE"
-                                        else -> "FINISHED"
+                                    val logScrollState = rememberScrollState()
+                                    LaunchedEffect(state.activitySteps.lastOrNull()) {
+                                        logScrollState.animateScrollTo(logScrollState.maxValue)
                                     }
-                                    Text(status, style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary)
-                                }
-                                val logScrollState = rememberScrollState()
-                                LaunchedEffect(state.activitySteps.size) {
-                                    logScrollState.animateScrollTo(logScrollState.maxValue)
-                                }
-                                Column(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .heightIn(max = 240.dp)
-                                        .verticalScroll(logScrollState),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                state.activitySteps.forEach { step ->
-                                    val detail = step.substringAfter("  ", step)
-                                    val timestamp = step.substringBefore("  ", "")
-                                    val succeeded = detail.endsWith("completed") ||
-                                        detail.contains("verified", ignoreCase = true) ||
-                                        detail.contains("returned: Success")
-                                    val failed = detail.contains("failed", ignoreCase = true) ||
-                                        detail.contains("cancelled", ignoreCase = true)
-                                    Row(modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.Top,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Icon(
-                                            when {
-                                                failed -> Icons.Rounded.ErrorOutline
-                                                succeeded -> Icons.Rounded.CheckCircle
-                                                detail.contains("starting") || detail.contains("transferring") ->
-                                                    Icons.Rounded.HourglassTop
-                                                else -> Icons.Rounded.Terminal
-                                            }, contentDescription = null,
-                                            tint = when {
-                                                failed -> MaterialTheme.colorScheme.error
-                                                succeeded -> MaterialTheme.colorScheme.primary
-                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                            }, modifier = Modifier.size(18.dp)
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(detail, style = MaterialTheme.typography.bodySmall)
-                                            if (timestamp.isNotBlank()) {
-                                                Text(timestamp, style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Column(modifier = Modifier.fillMaxWidth()
+                                        .heightIn(max = 240.dp).verticalScroll(logScrollState),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        state.activitySteps.forEach { step ->
+                                            val detail = step.substringAfter("  ", step)
+                                            val timestamp = step.substringBefore("  ", "")
+                                            val failed = detail.contains("failed", ignoreCase = true) ||
+                                                detail.contains("cancelled", ignoreCase = true) ||
+                                                detail.contains("not verified", ignoreCase = true)
+                                            val succeeded = !failed && (detail.endsWith("completed") ||
+                                                detail.contains("verified", ignoreCase = true) ||
+                                                detail.contains("returned: Success"))
+                                            Row(modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.Top,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Icon(when {
+                                                    failed -> Icons.Rounded.ErrorOutline
+                                                    succeeded -> Icons.Rounded.CheckCircle
+                                                    detail.contains("starting") || detail.contains("transferring") ->
+                                                        Icons.Rounded.HourglassTop
+                                                    else -> Icons.Rounded.Terminal
+                                                }, contentDescription = null,
+                                                    tint = when {
+                                                        failed -> MaterialTheme.colorScheme.error
+                                                        succeeded -> MaterialTheme.colorScheme.primary
+                                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }, modifier = Modifier.size(18.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(detail, style = MaterialTheme.typography.bodySmall)
+                                                    if (timestamp.isNotBlank()) {
+                                                        Text(timestamp, style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
-                                }
-                                val transfer = state.activitySteps.lastOrNull {
-                                    it.contains("pm install-write:") && it.contains("% transferred")
-                                }
-                                val transferPercent = transfer?.let {
-                                    Regex("""(\d+)% transferred""").find(it)?.groupValues?.get(1)?.toIntOrNull()
-                                }
-                                val finalizing = state.activitySteps.lastOrNull()?.let {
-                                    it.contains("pm install-commit") ||
-                                        it.contains("Verifying installed package") ||
-                                        it.contains("ADB package manager returned")
-                                } == true
-                                if (state.phase == ApkInstallUiState.Phase.INSTALLING) {
-                                    if (transferPercent != null && !finalizing) {
-                                        LinearProgressIndicator(
-                                            progress = { transferPercent.coerceIn(0, 100) / 100f },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                        Text("APK transfer $transferPercent% · package commit is separate",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    } else {
-                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                        Text(if (finalizing) "Finalizing package installation"
-                                            else "Waiting for installation stage",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        if (state.message.isNotBlank() &&
+                            (state.phase == ApkInstallUiState.Phase.ERROR ||
+                             state.phase == ApkInstallUiState.Phase.READY)) {
+                            if (state.isError || state.phase == ApkInstallUiState.Phase.ERROR) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = MaterialTheme.shapes.large,
+                                    color = MaterialTheme.colorScheme.errorContainer
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.ErrorOutline,
+                                            contentDescription = "Installation error",
+                                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.size(20.dp))
+                                        Text(state.message,
+                                            modifier = Modifier.weight(1f),
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
+                            } else {
+                                Text(state.message,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }
-                    if (state.phase == ApkInstallUiState.Phase.RESULT) {
-                        TextButton(
-                            onClick = {
-                                showMore = !showMore
-                                appLog.append("APK popup: details " +
-                                    (if (showMore) "expanded" else "collapsed"))
-                                Log.i("LocalAdbApkInstall",
-                                    if (showMore) "Popup details expanded" else "Popup details collapsed")
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(if (showMore) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text(if (showMore) "Show less" else "Show more")
-                        }
+                    if (!working) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    if (state.message.isNotBlank() &&
-                        (state.phase == ApkInstallUiState.Phase.ERROR ||
-                         state.phase == ApkInstallUiState.Phase.READY)) {
-                        if (state.isError || state.phase == ApkInstallUiState.Phase.ERROR) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.large,
-                                color = MaterialTheme.colorScheme.errorContainer
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(Icons.Rounded.ErrorOutline,
-                                        contentDescription = "Installation error",
-                                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.size(20.dp))
-                                    Text(state.message,
-                                        modifier = Modifier.weight(1f),
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        } else {
-                            Text(state.message,
-                                modifier = Modifier.fillMaxWidth(),
-                                style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
+                    // Footer is outside the scrolling content.
                     when (state.phase) {
                         ApkInstallUiState.Phase.READY -> {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                TextButton(
-                                    onClick = close,
-                                    modifier = Modifier.weight(0.78f),
-                                    contentPadding = PaddingValues(horizontal = 2.dp)
-                                ) { Text("Cancel", maxLines = 1, style = MaterialTheme.typography.labelMedium) }
-                                FilledTonalButton(
-                                    onClick = ::openStandardInstaller,
-                                    modifier = Modifier.weight(1.38f),
-                                    shape = MaterialTheme.shapes.extraLarge,
-                                    contentPadding = PaddingValues(horizontal = 2.dp)
-                                ) { Text("Native install", maxLines = 1,
-                                    style = MaterialTheme.typography.labelMedium) }
-                                Button(
-                                    onClick = ::beginAdbInstall,
-                                    modifier = Modifier.weight(0.98f),
-                                    shape = MaterialTheme.shapes.extraLarge,
-                                    contentPadding = PaddingValues(horizontal = 2.dp)
-                                ) { Text("Shizuku", maxLines = 1,
-                                    style = MaterialTheme.typography.labelMedium) }
+                            Button(onClick = ::beginAdbInstall, enabled = !closing.value && shizuku.serviceReady,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                                shape = MaterialTheme.shapes.extraLarge) {
+                                Text("Install with Shizuku")
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedButton(onClick = ::openStandardInstaller,
+                                    enabled = !closing.value, modifier = Modifier.weight(1f)) {
+                                    Text("Native install")
+                                }
+                                TextButton(onClick = close, enabled = !closing.value,
+                                    modifier = Modifier.weight(1f)) { Text("Cancel") }
                             }
                         }
                         ApkInstallUiState.Phase.PERMISSION -> {
@@ -565,40 +621,48 @@ class ApkInstallActivity : ComponentActivity() {
                                 Button(onClick = ::requestUnknownSources) { Text("Settings") }
                             }
                         }
-                        ApkInstallUiState.Phase.RESULT, ApkInstallUiState.Phase.ERROR -> {
-                            Row(modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                if (state.outcome == ApkInstallUiState.Outcome.SUCCESS &&
-                                    state.packageName != packageName) {
-                                    val launch = remember(state.packageName) {
-                                        packageManager.getLaunchIntentForPackage(state.packageName)
-                                    }
-                                    if (launch != null) {
-                                        FilledTonalButton(onClick = {
-                                            if (!closing.value) {
-                                                try {
-                                                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    startActivity(launch)
-                                                    closeInstaller()
-                                                } catch (failure: Exception) {
-                                                    appLog.append("APK installer: launch failed: " +
-                                                        failure.javaClass.simpleName)
-                                                }
-                                            }
-                                        }, enabled = !closing.value, modifier = Modifier.weight(1f)) {
-                                            Text("Open app")
-                                        }
-                                    }
+                        ApkInstallUiState.Phase.ERROR -> {
+                            FilledTonalButton(onClick = ::chooseApkAgain, enabled = !closing.value && !pickerPending,
+                                modifier = Modifier.fillMaxWidth()) {
+                                Text("Choose APK from Files")
+                            }
+                            TextButton(onClick = close, enabled = !closing.value, modifier = Modifier.fillMaxWidth()) {
+                                Text("Close")
+                            }
+                        }
+                        ApkInstallUiState.Phase.RESULT -> {
+                            // Dismissal is the primary action. No result observer launches an app.
+                            Button(onClick = close, enabled = !closing.value,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                                shape = MaterialTheme.shapes.extraLarge) {
+                                if (closing.value) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp)
+                                    Text("Closing…", modifier = Modifier.padding(start = 8.dp))
+                                } else Text(if (state.outcome == ApkInstallUiState.Outcome.SUCCESS)
+                                    "Done" else "Close")
+                            }
+                            if (ApkInstallPopupPolicy.canOpenInstalledApp(
+                                    state.outcome == ApkInstallUiState.Outcome.SUCCESS,
+                                    state.packageName, packageName)) {
+                                val launch = remember(state.packageName) {
+                                    packageManager.getLaunchIntentForPackage(state.packageName)
                                 }
-                                Button(onClick = close, enabled = !closing.value,
-                                    modifier = Modifier.weight(1f)) {
-                                    if (closing.value) {
-                                        CircularProgressIndicator(modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp)
-                                        Text("Closing…")
-                                    } else Text(if (state.outcome == ApkInstallUiState.Outcome.SUCCESS)
-                                        "Done" else "Close")
+                                if (launch != null) {
+                                    TextButton(onClick = {
+                                        if (!closing.value) {
+                                            try {
+                                                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                startActivity(launch)
+                                                closeInstaller()
+                                            } catch (failure: Exception) {
+                                                appLog.append("APK installer: launch failed: " +
+                                                    failure.javaClass.simpleName)
+                                            }
+                                        }
+                                    }, enabled = !closing.value, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Open app")
+                                    }
                                 }
                             }
                         }
@@ -667,6 +731,7 @@ class ApkInstallActivity : ComponentActivity() {
                 ApkInstallUiState.Phase.READY, ApkInstallUiState.Phase.PERMISSION)) return
         if (!packageManager.canRequestPackageInstalls()) {
             model.permissionRequired()
+            requestUnknownSources()
             return
         }
         try {

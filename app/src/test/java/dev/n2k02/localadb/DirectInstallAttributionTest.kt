@@ -53,6 +53,17 @@ class DirectInstallAttributionTest {
         assertFalse(policy.verdict(policy.PLAY_PACKAGE, mismatch).contains("not Play initiation"))
     }
 
+    @Test fun sourceCategoryIsDescriptiveNotAnAuthorizationDecision() {
+        val source = DirectInstallAttribution.Source(true, "com.android.shell", policy.PLAY_PACKAGE,
+            packageSource = android.content.pm.PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE)
+        assertTrue(policy.observedSource(source).contains("Requested by: com.android.shell"))
+        assertTrue(policy.observedSource(source).contains("Installed by: com.android.vending"))
+        assertTrue(policy.observedSource(source).contains("Package source: Local file"))
+        assertEquals("Not available", policy.sourceCategory(null))
+        assertEquals("Unknown (999)", policy.sourceCategory(999))
+        assertFalse(AndroidAutoInstallPolicy.accepts(source.initiating, source.installing, 37))
+    }
+
     @Test fun defaultShellModeReportsObservedSourceWithoutPlayClaims() {
         val source = DirectInstallAttribution.Source(true, "com.android.shell", null)
         assertTrue(policy.verdict(null, source).contains("did not report an installer"))

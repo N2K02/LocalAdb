@@ -24,3 +24,15 @@ LocalAdb never reports that external Shizuku authorization succeeded.
 Shizuku and Shizuku-API also use Apache-2.0 and MIT:
 https://github.com/RikkaApps/Shizuku
 https://github.com/RikkaApps/Shizuku-API
+
+## Original LocalADB Rust launch supervisor
+
+The original supervisor uses Rust 1.85.1's standard library and libc 0.2.177
+for public Android/Linux POSIX interfaces. The upstream server, compatibility
+executor and Rish library remain unmodified checksum-pinned Shizuku-Next.
+No upstream starter source was copied into the original supervisor.
+The Rust standard library (https://github.com/rust-lang/rust/tree/1.85.1/library)
+and libc (https://github.com/rust-lang/libc/tree/0.2.177) are dual licensed
+MIT/Apache-2.0. MIT license texts and Rust copyright notices are included in
+`app/src/main/assets/licenses/localadb-supervisor/` with the APK. See also the
+original upstream Shizuku notices above.

@@ -44,6 +44,33 @@ class ShizukuApprovalWindowContractTest {
         assertEquals("false", attributes(host)["android:backgroundDimEnabled"])
     }
 
+    @Test fun releaseApprovalStateModelRetainsConstructorAndValidRuleComments() {
+        val rules = file("proguard-rules.pro").readText()
+        assertTrue(rules.contains("-keep class dev.n2k02.localadb.ShizukuApprovalSessionModel { public <init>(); }"))
+        assertFalse(rules.lineSequence().any { it.trimStart().startsWith("//") })
+    }
+
+    @Test fun disposableConsentFixtureHasExactAccessibleLabelAndNoPrivilegedCommand() {
+        val fixture = file("../permission-smoke/src/main/java/dev/n2k02/localadb/permissionsmoke/MainActivity.java").readText()
+        assertTrue(fixture.contains("request.setText(\"Request Shizuku access\")"))
+        assertTrue(fixture.contains("request.setAllCaps(false)"))
+        assertTrue(fixture.contains("Shizuku.requestPermission("))
+        assertFalse(fixture.contains("newProcess("))
+        assertFalse(fixture.contains("ShizukuBinderWrapper"))
+        val driver = file("../scripts/live_permission.py").readText()
+        assertTrue(driver.contains("tap(\"Request Shizuku access\")"))
+        assertTrue(driver.contains("fixture receives fresh upstream result callback"))
+        assertTrue(driver.contains("manager verifies pre-operation readback"))
+        assertTrue(driver.contains("manager confirms exact upstream permission readback"))
+        assertTrue(driver.contains("fixture accessible toggle must match real server readback"))
+        val controls = file("src/main/java/dev/n2k02/localadb/CompactControls.kt").readText()
+        val toggle = controls.substringAfter("internal fun CompactPermissionSwitch(")
+        assertTrue(toggle.contains("value = checked"))
+        assertTrue(toggle.contains("role = Role.Switch"))
+        assertTrue(toggle.contains("toggleableState = if (checked) ToggleableState.On else ToggleableState.Off"))
+        assertTrue(toggle.contains("accessibilityLabel?.let { contentDescription = it }"))
+    }
+
     @Test fun dialogDrawsNoBackdropAndRetainsConsentAndCancellation() {
         val source = file("src/main/java/dev/n2k02/localadb/ShizukuApprovalActivity.kt").readText()
         val dialog = source.substringAfter("        setContent {").substringBefore("override fun onDestroy()")

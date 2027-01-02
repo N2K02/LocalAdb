@@ -54,16 +54,18 @@ class ShizukuLifecycleTest {
             .readText()
         // The upstream native starter configures hidden APIs and detaches
         // app_process, which direct LocalAdb launch previously skipped.
-        assertTrue(s.contains("libshizuku.so"))
-        assertTrue(s.contains("--apk="))
-        assertTrue(s.contains("localadb_starter_ready"))
+        val rust = java.io.File("../native/shizuku-supervisor/src/lib.rs").readText()
+        assertTrue(rust.contains("libshizuku.so"))
+        assertTrue(rust.contains("--apk=/data/local/tmp/dev.n2k02.localadb-shizuku/base.apk"))
+        assertTrue(s.contains("ShizukuSupervisorPlan.Operation.LAUNCH"))
+        assertTrue(s.contains("Outcome.FINISHED"))
         assertTrue(s.contains("starter.log"))
         assertTrue(s.contains("SERVER_SHA256"))
         assertTrue(s.contains("tail -n 30 "))
         assertTrue(s.contains("LocalAdbShizuku"))
         assertTrue(s.contains("SHIZUKU_API_PERMISSION"))
-        assertTrue(s.contains("Shizuku.getFlagsForUid"))
-        assertTrue(s.contains("Shizuku.updateFlagsForUid"))
+        assertTrue(s.contains("authority.service.getFlagsForUid"))
+        assertTrue(s.contains("authority.service.updateFlagsForUid"))
         assertTrue(s.contains("MANUAL_STOP"))
         assertTrue(s.contains("private suspend fun stopLocked"))
         assertTrue(s.contains("readFailureDiagnostics"))
@@ -85,7 +87,7 @@ class ShizukuLifecycleTest {
         val provider = java.io.File(
             "src/main/java/dev/n2k02/localadb/ShizukuPayloadProvider.kt").readText()
         assertTrue(provider.contains("Binder.getCallingUid() != Process.SHELL_UID"))
-        assertTrue(provider.contains("setOf(\"embedded\", \"starter\", \"rish\")"))
+        assertTrue(provider.contains("setOf(\"embedded\", \"starter\", \"rish\", \"supervisor\")"))
         assertTrue(provider.contains("ZipInputStream"))
         assertTrue(provider.contains("ShizukuNativeLibraries.select(Build.SUPPORTED_ABIS.toList())"))
         val mapping = java.io.File(
@@ -97,9 +99,11 @@ class ShizukuLifecycleTest {
     @Test fun upstreamStarterMustNotBeBackgroundedTwice() {
         val s = java.io.File(
             "src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt").readText()
-        assertTrue(s.contains("localadb_starter_exit:"))
-        assertTrue(s.contains("localadb_starter_exit:0"))
-        assertTrue(s.contains("val startupOutput = AdbTransport.exec(command, 20_000)"))
+        assertTrue(s.contains("ShizukuSupervisorPlan.command(ShizukuSupervisorPlan.Operation.LAUNCH"))
+        assertTrue(s.contains("ShizukuSupervisorPlan.outcome(result.exitCode, result.output, result.truncated)"))
+        assertTrue(s.contains("uncertainLaunch = true"))
+        assertTrue(s.contains("supervisedStart = true"))
+        assertFalse(s.contains("localadb_starter_exit:0"))
         assertTrue(s.contains("Waiting for Shizuku Binder ("))
         assertFalse(s.contains("echo \\$! > " + "dir + \"/starter.pid\""))
     }
@@ -115,6 +119,28 @@ class ShizukuLifecycleTest {
         assertFalse(source.contains("ParcelFileDescriptor.createPipe()"))
     }
 
+    @Test fun deferredRestartWinsOverStartAndRequiresVerifiedAdb() {
+        val none = ShizukuRecoveryPolicy.DeferredAction.NONE
+        val restart = ShizukuRecoveryPolicy.DeferredAction.RESTART
+        val start = ShizukuRecoveryPolicy.DeferredAction.START
+        assertEquals(restart, ShizukuRecoveryPolicy.deferredAction(true,true,false,true,false))
+        assertEquals(start, ShizukuRecoveryPolicy.deferredAction(false,true,false,true,false))
+        assertEquals(none, ShizukuRecoveryPolicy.deferredAction(true,true,true,true,false))
+        assertEquals(none, ShizukuRecoveryPolicy.deferredAction(true,false,false,false,false))
+        assertEquals(none, ShizukuRecoveryPolicy.deferredAction(true,false,false,true,true))
+        assertEquals(none, ShizukuRecoveryPolicy.deferredAction(false,false,false,true,false))
+        val manager = java.io.File("src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt").readText()
+        assertTrue(manager.contains("if (adbReady && !busy && (pendingShutdown || state.value.serviceReady || state.value.launchRetryBlocked)) stop(app)"))
+        assertTrue(manager.contains("pendingRestart = false"))
+    }
+    @Test fun stopDoesNotReportSuccessWhileShutdownIsUnverified() {
+        val manager = java.io.File("src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt").readText()
+        val ui = java.io.File("src/main/java/dev/n2k02/localadb/LocalAdbScreen.kt").readText()
+        assertTrue(manager.contains("stopped && (ready || recovery.launchUncertain || old.launchRetryBlocked || pendingShutdown)"))
+        assertTrue(manager.contains("if (shellOwned && !priorBoot)"))
+        assertTrue(manager.contains("failureBudget.confirmedStopped()"))
+        assertTrue(ui.contains("Stop unverified"))
+    }
     @Test fun manualStopDoesNotKillOtherShizukuManagerProcess() {
         val s = java.io.File("src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt")
             .readText()

@@ -14,7 +14,13 @@ for attempt in 1 2; do
     exit 1
   fi
 done
+python3 scripts/frame_report.py --self-test
+adb shell dumpsys gfxinfo "$PKG" reset >/dev/null
 python3 scripts/ui_tour.py "$PKG" scripts/ui_tour.txt
+adb shell dumpsys gfxinfo "$PKG" framestats > ui-tour/navigation-framestats.txt
+python3 scripts/frame_report.py ui-tour/navigation-framestats.txt > ui-tour/navigation-frame-report.json
+cat ui-tour/navigation-frame-report.json
+PYTHONPATH=scripts python3 scripts/live_updater_ui.py
 python3 scripts/reliability_smoke.py tap "$PKG" Settings
 python3 scripts/reliability_smoke.py appearance "$PKG" ui-tour settings-dark-large "Settings"
 python3 scripts/reliability_smoke.py tap "$PKG" Home

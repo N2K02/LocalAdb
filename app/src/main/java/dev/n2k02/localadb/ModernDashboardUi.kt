@@ -21,13 +21,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 
 /** Accessible, status-based accents shared by Home, Apps and Adb. */
@@ -36,7 +41,24 @@ internal enum class DashboardTone(val accent: Color) {
     INFO(Color(0xFF87C5FF)),
     WARN(Color(0xFFFFD186)),
     ERROR(Color(0xFFFF8E98)),
-    NEUTRAL(Color(0xFFBAC7DB))
+    NEUTRAL(Color(0xFFBAC7DB));
+
+    // Dark surfaces use the original bright palette; light surfaces need darker ink.
+    fun inkFor(lightSurface: Boolean): Color = if (!lightSurface) accent else when (this) {
+        GOOD -> Color(0xFF08633E)
+        INFO -> Color(0xFF12558D)
+        WARN -> Color(0xFF805000)
+        ERROR -> Color(0xFF9E2536)
+        NEUTRAL -> Color(0xFF425269)
+    }
+
+    val uiAccent: Color
+        @Composable get() = when (this) {
+            INFO -> MaterialTheme.colorScheme.primary
+            ERROR -> MaterialTheme.colorScheme.error
+            NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> inkFor(MaterialTheme.colorScheme.surface.luminance() > 0.5f)
+        }
 }
 
 /** A single shared visual system; no oversized page headers or nested screens. */
@@ -47,19 +69,15 @@ internal fun ModernPanel(
     compact: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val shape = RoundedCornerShape(23.dp)
-    val surface = MaterialTheme.colorScheme.surfaceContainerHigh
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(tone.accent.copy(alpha = 0.17f), surface, surface)
-                )
-            )
-            .border(BorderStroke(1.dp, tone.accent.copy(alpha = 0.39f)), shape)
-            .padding(if (compact) 10.dp else 15.dp),
-    ) { content() }
+    val shape = RoundedCornerShape(24.dp)
+    Surface(
+        modifier = modifier,
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
+    ) {
+        Box(Modifier.padding(if (compact) 12.dp else 16.dp)) { content() }
+    }
 }
 
 @Composable
@@ -77,12 +95,13 @@ internal fun ModernStatusChip(
     },
 ) {
     val shape = RoundedCornerShape(50)
+    val ink by animateColorAsState(tone.uiAccent, animationSpec = tween(120), label = "status ink")
     Surface(
         modifier = modifier,
         shape = shape,
-        color = tone.accent.copy(alpha = 0.15f),
-        contentColor = tone.accent,
-        border = BorderStroke(1.dp, tone.accent.copy(alpha = 0.50f)),
+        color = ink.copy(alpha = 0.15f),
+        contentColor = ink,
+        border = BorderStroke(1.dp, ink.copy(alpha = 0.35f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = if (compact) 8.dp else 10.dp,
@@ -110,6 +129,7 @@ internal fun ModernSectionHeader(
     status: String? = null,
     statusTone: DashboardTone = tone,
     compact: Boolean = false,
+    trailingAction: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -118,26 +138,33 @@ internal fun ModernSectionHeader(
     ) {
         Surface(
             shape = RoundedCornerShape(15.dp),
-            color = tone.accent.copy(alpha = 0.17f),
-            modifier = Modifier.size(if (compact) 36.dp else 45.dp),
+            color = tone.uiAccent.copy(alpha = 0.12f),
+            modifier = Modifier.size(if (compact) 38.dp else 45.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = tone.accent,
+                Icon(icon, contentDescription = null, tint = tone.uiAccent,
                     modifier = Modifier.size(if (compact) 20.dp else 25.dp))
             }
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium,
-                maxLines = if (compact) 1 else 2,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = if (compact) 1 else 3,
+                    maxLines = if (compact) 2 else 3,
                     overflow = TextOverflow.Ellipsis)
             }
         }
-        if (status != null) ModernStatusChip(status, statusTone, compact = compact)
+        if (status != null || trailingAction != null) {
+            Column(horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                trailingAction?.invoke()
+                if (status != null) ModernStatusChip(status, statusTone, compact = compact)
+            }
+        }
     }
 }
 
@@ -153,15 +180,15 @@ internal fun ModernMetric(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.82f),
-        border = BorderStroke(1.dp, tone.accent.copy(alpha = 0.30f)),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 5.dp, vertical = if (compact) 6.dp else 11.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(icon, contentDescription = null, tint = tone.accent,
+            Icon(icon, contentDescription = null, tint = tone.uiAccent,
                 modifier = Modifier.size(if (compact) 15.dp else 19.dp))
             Text(label, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
@@ -182,11 +209,11 @@ internal fun HomeMetric(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
-        border = BorderStroke(1.dp, tone.accent.copy(alpha = 0.27f)),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 3.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 3.dp, vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -194,14 +221,16 @@ internal fun HomeMetric(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Icon(icon, contentDescription = null, tint = tone.accent,
+                Icon(icon, contentDescription = null, tint = tone.uiAccent,
                     modifier = Modifier.size(13.dp))
-                Text(label, style = MaterialTheme.typography.labelSmall,
+                Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(value, style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+            Text(value, style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (tone == DashboardTone.GOOD && value != "2000")
+                    tone.uiAccent else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

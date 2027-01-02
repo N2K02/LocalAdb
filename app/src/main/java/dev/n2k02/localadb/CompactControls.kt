@@ -1,5 +1,7 @@
 package dev.n2k02.localadb
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -21,18 +24,26 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 
 /** Single-line, low-profile search field shared by compact portrait pages. */
 @Composable
@@ -43,10 +54,10 @@ internal fun CompactSearchField(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier.height(46.dp),
-        shape = RoundedCornerShape(23.dp),
+        modifier = modifier.height(52.dp),
+        shape = RoundedCornerShape(26.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp),
@@ -74,9 +85,11 @@ internal fun CompactSearchField(
                 },
             )
             if (value.isNotEmpty()) {
-                Icon(Icons.Rounded.Close, contentDescription = "Clear search",
-                    modifier = Modifier.size(20.dp).clickable { onValueChange("") },
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Clear search",
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
@@ -93,24 +106,35 @@ internal fun CompactPermissionSwitch(
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    accessibilityLabel: String? = null,
 ) {
-    val track = when {
+    val track by animateColorAsState(when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant
         checked -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.surfaceContainerHighest
-    }
-    val thumb = if (checked) MaterialTheme.colorScheme.onPrimary
-        else MaterialTheme.colorScheme.onSurfaceVariant
-    // Visually compact 40x24dp track with a separate accessible 48x44dp hit target.
+    }, label = "switch track")
+    val thumb by animateColorAsState(
+        if (checked && enabled) MaterialTheme.colorScheme.onPrimary
+        else MaterialTheme.colorScheme.onSurfaceVariant, label = "switch thumb")
+    val thumbOffset by animateDpAsState(if (checked) 8.5.dp else (-8.5).dp,
+        label = "switch position")
+    // Visually compact 40x24dp track with a separate accessible 48x48dp hit target.
     Box(
         modifier = modifier
-            .size(width = 48.dp, height = 44.dp)
+            .size(width = 48.dp, height = 48.dp)
             .toggleable(
                 value = checked,
                 enabled = enabled,
                 role = Role.Switch,
                 onValueChange = onCheckedChange,
-            ),
+            )
+            // Label and checked state belong to the same toggleable hit target,
+            // not a separate outer semantics node with a default unchecked value.
+            .semantics(mergeDescendants = true) {
+                accessibilityLabel?.let { contentDescription = it }
+                toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+                stateDescription = if (checked) "On" else "Off"
+            },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -122,8 +146,8 @@ internal fun CompactPermissionSwitch(
         ) {
             Box(
                 modifier = Modifier
-                    .align(if (checked) Alignment.CenterEnd else Alignment.CenterStart)
-                    .padding(horizontal = 3.dp)
+                    .align(Alignment.Center)
+                    .offset { IntOffset(thumbOffset.roundToPx(), 0) }
                     .size(17.dp)
                     .clip(CircleShape)
                     .background(thumb)

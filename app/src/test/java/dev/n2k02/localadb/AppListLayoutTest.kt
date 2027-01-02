@@ -8,7 +8,7 @@ class AppListLayoutTest {
 
     @Test fun defaultShizukuAndCombinedMultiSelectFilters() {
         val code = source.readText()
-        assertTrue(code.contains("mutableStateOf(setOf(\"Shizuku\"))"))
+        assertTrue(code.contains("mutableStateOf(arrayListOf(\"Shizuku\"))"))
         assertTrue(code.contains("selectedTypes"))
         assertTrue(code.contains("selectedAccess"))
         assertTrue(code.contains("DropdownMenu("))
@@ -47,8 +47,8 @@ class AppListLayoutTest {
         assertTrue(code.contains("if (adb.tcpConnected) \"TCP/5555\" else \"Wireless TLS\""))
         assertTrue(code.contains("numberOfClients.toString()"))
         assertTrue(code.contains("numberOfAndroidGrants.toString()"))
-        assertTrue(controls.contains("RoundedCornerShape(23.dp)"))
-        assertTrue(controls.contains("modifier = modifier.height(46.dp)"))
+        assertTrue(controls.contains("RoundedCornerShape(26.dp)"))
+        assertTrue(controls.contains("modifier = modifier.height(52.dp)"))
         assertTrue(controls.contains("BasicTextField("))
         assertTrue(controls.contains("modifier = modifier"))
     }
@@ -60,10 +60,12 @@ class AppListLayoutTest {
         assertEquals(2, "CompactPermissionSwitch\\(".toRegex().findAll(code).count())
         assertFalse(code.lineSequence().any { it.trimStart().startsWith("Switch(") })
         assertTrue(controls.contains(".size(width = 40.dp, height = 24.dp)"))
-        assertTrue(controls.contains(".size(width = 48.dp, height = 44.dp)"))
+        assertTrue(controls.contains(".size(width = 48.dp, height = 48.dp)"))
         assertTrue(controls.contains("role = Role.Switch"))
         assertTrue(controls.contains("onValueChange = onCheckedChange"))
-        assertTrue(code.contains("PendingShizukuGrant(app, wanted)"))
+        assertTrue(code.contains("PendingShizukuGrant(it, wanted)"))
+        assertTrue(code.contains("NativeShizukuManager.capturePermissionTarget("))
+        assertTrue(code.contains("context, request.selection, request.grant"))
         assertTrue(code.contains("PendingAndroidGrant(app, permission, wanted)"))
     }
 
@@ -72,7 +74,7 @@ class AppListLayoutTest {
         assertTrue(code.contains("LruCache<String, ImageBitmap>(48)"))
         assertTrue(code.contains("val size = 64"))
         assertTrue(code.contains("withContext(Dispatchers.IO)"))
-        assertTrue(code.contains("NativeShizukuManager.granted(context, app.uid)"))
+        assertTrue(code.contains("NativeShizukuManager.grantedBatch(context"))
         assertFalse(code.contains("NativeShizukuManager.stop(context)"))
         assertFalse(code.contains("NativeShizukuManager.restart(context)"))
     }

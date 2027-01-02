@@ -82,10 +82,13 @@ def type_text(value):
     return False
 
 
-def scroll():
+def scroll(up=False):
     width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
     x = str(width // 2)
-    adb("shell", "input", "swipe", x, str(height * 2 // 3), x, str(height * 3 // 8), "300")
+    start, end = height * 2 // 3, height * 3 // 8
+    if up:
+        start, end = end, start
+    adb("shell", "input", "swipe", x, str(start), x, str(end), "300")
     time.sleep(1)
 
 

@@ -73,7 +73,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -81,6 +80,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -95,6 +95,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -112,8 +114,8 @@ internal fun AdbConsolePage(
     onOpenCommands: () -> Unit,
 ) {
     val context = LocalContext.current
-    val status by AdbEngine.status.collectAsState()
-    val console by AdbConsole.state.collectAsState()
+    val status by AdbEngine.status.collectAsStateWithLifecycle()
+    val console by AdbConsole.state.collectAsStateWithLifecycle()
     var suppressSuggestionsFor by remember { mutableStateOf<String?>(null) }
     var completionIndex by remember { mutableStateOf(CompletionIndex()) }
     var indexRefresh by remember { mutableIntStateOf(0) }
@@ -162,20 +164,38 @@ internal fun AdbConsolePage(
         if (console.entries.isNotEmpty()) selectContentTab(0)
     }
     var smartChoices by remember { mutableStateOf(SmartChoices.load(context)) }
-    val completions = remember(input.text, input.selection, completionIndex, smartChoices,
+    // Each input revision owns its own result holder. A slow previous query
+    // cannot publish into a newer input or insert a stale completion.
+    val completionResult = remember(input.text, input.selection, completionIndex, smartChoices,
         console.history, console.bookmarks, console.running, searchOpen,
-        suppressSuggestionsFor) {
+        suppressSuggestionsFor) { mutableStateOf<List<CommandCompletion>>(emptyList()) }
+    val completions by completionResult
+    LaunchedEffect(completionResult) {
         if (console.running || searchOpen || !input.selection.collapsed ||
-            suppressSuggestionsFor == input.text) emptyList()
-        else AdbCommandCompletion.suggestions(
-            input = input.text,
-            cursor = input.selection.end,
-            index = completionIndex,
-            history = console.history,
-            bookmarks = console.bookmarks,
-        ).ifEmpty {
-            AdbCommandCompletion.smartSuggestions(input.text, input.selection.end,
-                completionIndex, smartChoices)
+            input.text.isBlank() || suppressSuggestionsFor == input.text) return@LaunchedEffect
+        // Capture immutable inputs on Main, then rank/filter on a worker.
+        val text = input.text
+        val cursor = input.selection.end
+        val index = completionIndex
+        val choices = smartChoices
+        val history = console.history
+        val bookmarks = console.bookmarks
+        completionResult.value = withContext(Dispatchers.Default) {
+            AdbCommandCompletion.suggestions(
+                input = text,
+                cursor = cursor,
+                index = index,
+                history = history,
+                bookmarks = bookmarks,
+            ).ifEmpty {
+                AdbCommandCompletion.smartSuggestions(text, cursor, index, choices)
+            }
+        }
+    }
+    LaunchedEffect(completions) {
+        if (completions.firstOrNull()?.kind == CompletionKind.SMART && NativeCommandRank.consumeUiDiagnostic()) {
+            // No text, package names, command or result content in the log.
+            android.util.Log.i("LocalAdbConsole", "Rust command ranking active")
         }
     }
     val filtered = remember(console.entries, search) {
@@ -251,7 +271,7 @@ internal fun AdbConsolePage(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, DashboardTone.INFO.accent.copy(alpha = 0.48f)),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -266,7 +286,7 @@ internal fun AdbConsolePage(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(Icons.Rounded.Terminal, contentDescription = null,
-                            modifier = Modifier.size(18.dp), tint = DashboardTone.INFO.accent)
+                            modifier = Modifier.size(18.dp), tint = DashboardTone.INFO.uiAccent)
                         Text("Run", style = MaterialTheme.typography.titleSmall)
                         ModernStatusChip(if (status.connected) "Ready" else "Offline",
                             if (status.connected) DashboardTone.GOOD else DashboardTone.ERROR,
@@ -352,8 +372,8 @@ internal fun AdbConsolePage(
                         Icon(if (console.running) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                             contentDescription = if (console.running) "Stop command"
                                 else "Execute command",
-                            tint = if (console.running) DashboardTone.ERROR.accent
-                                else DashboardTone.GOOD.accent)
+                            tint = if (console.running) DashboardTone.ERROR.uiAccent
+                                else DashboardTone.GOOD.uiAccent)
                     }
                     IconButton(onClick = { paste() }, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Rounded.ContentPaste,
@@ -377,7 +397,7 @@ internal fun AdbConsolePage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null,
-                            tint = DashboardTone.INFO.accent,
+                            tint = DashboardTone.INFO.uiAccent,
                             modifier = Modifier.size(18.dp))
                         Text(if (completions.first().kind == CompletionKind.SMART) "Smart suggestion"
                             else "Autocomplete", style = MaterialTheme.typography.titleSmall,
@@ -416,9 +436,9 @@ internal fun AdbConsolePage(
                                         },
                                         contentDescription = null,
                                         tint = when (candidate.kind) {
-                                            CompletionKind.PACKAGE -> DashboardTone.GOOD.accent
-                                            CompletionKind.PERMISSION -> DashboardTone.WARN.accent
-                                            else -> DashboardTone.INFO.accent
+                                            CompletionKind.PACKAGE -> DashboardTone.GOOD.uiAccent
+                                            CompletionKind.PERMISSION -> DashboardTone.WARN.uiAccent
+                                            else -> DashboardTone.INFO.uiAccent
                                         },
                                         modifier = Modifier.size(17.dp)
                                     )
@@ -503,7 +523,7 @@ internal fun AdbConsolePage(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         Icon(Icons.Rounded.Terminal, contentDescription = null,
-                            tint = DashboardTone.INFO.accent,
+                            tint = DashboardTone.INFO.uiAccent,
                             modifier = Modifier.size(36.dp))
                         Text(if (console.entries.isEmpty()) "Command output"
                             else "No matching output",
@@ -536,14 +556,14 @@ internal fun AdbConsolePage(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, tone.accent.copy(alpha = 0.50f)),
+                        border = BorderStroke(1.dp, tone.uiAccent.copy(alpha = 0.50f)),
                     ) {
                         Column(Modifier.fillMaxWidth().padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Icon(Icons.Rounded.Terminal, contentDescription = null,
-                                    tint = DashboardTone.INFO.accent,
+                                    tint = DashboardTone.INFO.uiAccent,
                                     modifier = Modifier.size(16.dp))
                                 Column(Modifier.weight(1f).clickable {
                                     expandedEntry = if (expanded) null else entry
@@ -561,7 +581,7 @@ internal fun AdbConsolePage(
                                                 else -> "Unknown exit"
                                             },
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = tone.accent)
+                                            color = tone.uiAccent)
                                         Text(entry.durationMs.toString() + " ms" +
                                             (if (entry.truncated) " · truncated" else ""),
                                             style = MaterialTheme.typography.labelSmall,
@@ -614,7 +634,7 @@ internal fun AdbConsolePage(
                                     Row(verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null,
-                                            tint = DashboardTone.INFO.accent, modifier = Modifier.size(18.dp))
+                                            tint = DashboardTone.INFO.uiAccent, modifier = Modifier.size(18.dp))
                                         Text(advice.text, modifier = Modifier.weight(1f),
                                             style = MaterialTheme.typography.bodySmall)
                                         advice.fix?.let { fix ->

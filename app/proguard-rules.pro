@@ -23,3 +23,18 @@
 -keep class * extends androidx.room.RoomDatabase {
     public <init>();
 }
+
+# Original Rust scalar lifecycle JNI; keep exact native entrypoint in release.
+-keepclasseswithmembers,includedescriptorclasses class dev.n2k02.localadb.NativeShizukuLifecycle {
+    native <methods>;
+}
+
+
+# Original captured approval identity retained across configuration changes;
+# the model is not persisted and cannot restore a stale external request.
+-keep class dev.n2k02.localadb.ShizukuApprovalSessionModel { public <init>(); }
+
+# Numeric Rust command-ranking kernel, independent of privileged execution.
+-keepclasseswithmembers,includedescriptorclasses class dev.n2k02.localadb.NativeCommandRank {
+    native <methods>;
+}

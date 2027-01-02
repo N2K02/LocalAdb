@@ -159,7 +159,7 @@ internal fun CommandLibraryPage(
                         if (entry.hasPlaceholders && entry.usableInLocalAdb) {
                             Text("Edit <…> placeholders before running.",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = DashboardTone.WARN.accent)
+                                color = DashboardTone.WARN.uiAccent)
                         }
                         Row(Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),

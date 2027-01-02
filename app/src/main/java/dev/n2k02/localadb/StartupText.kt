@@ -20,6 +20,19 @@ internal object StartupText {
         else -> null
     }.takeIf { last != null && last != Note.READY && last != it }
 
+    /** Never replace an already observed success with a late failed worker result. */
+    fun workerNote(last: Note?, outcome: RecoveryLoop.Outcome, again: Boolean): Note? {
+        val next = noteFor(outcome, again) ?: return null
+        if (last == Note.READY || last == next) return null
+        if (last == Note.ADB_ONLY && next != Note.READY) return null
+        return next
+    }
+
+    /** Called only from the shared core's verified-shell hook. */
+    fun verifiedShellNote(last: Note?, manuallyStopped: Boolean, binderReady: Boolean): Note? =
+        if (manuallyStopped && !binderReady) lateNote(last, RecoveryLoop.Outcome.ADB_ONLY)
+        else null
+
     data class Facts(
         val on: Boolean, val paired: Boolean, val nearby: Boolean, val wirelessKeptOff: Boolean,
         val mayTurnWirelessOn: Boolean, val shizukuStopped: Boolean,

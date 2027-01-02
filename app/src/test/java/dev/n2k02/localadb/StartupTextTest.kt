@@ -44,6 +44,26 @@ class StartupTextTest {
         assertNull(StartupText.last(null, ""))
     }
 
+    @Test fun verifiedShellCanCompleteAnUnresolvedBootButNeverClaimShizukuReady() {
+        for (note in Note.entries) for (stopped in listOf(false, true)) for (binder in listOf(false, true)) {
+            val expected = if (stopped && !binder && note != Note.READY && note != Note.ADB_ONLY)
+                Note.ADB_ONLY else null
+            assertEquals("$note/$stopped/$binder", expected,
+                StartupText.verifiedShellNote(note, stopped, binder))
+        }
+        assertNull(StartupText.verifiedShellNote(null, true, false))
+    }
+
+    @Test fun delayedWorkerCannotOverwriteVerifiedBootResult() {
+        for (outcome in Outcome.entries) {
+            assertNull(StartupText.workerNote(Note.READY, outcome, false))
+            assertEquals(if (outcome == Outcome.READY) Note.READY else null,
+                StartupText.workerNote(Note.ADB_ONLY, outcome, true))
+        }
+        assertEquals(Note.ADB_ONLY, StartupText.workerNote(Note.WAITING, Outcome.ADB_ONLY, false))
+        assertEquals(Note.RETRYING, StartupText.workerNote(Note.WAITING, Outcome.GAVE_UP, true))
+    }
+
     @Test fun aLaterCheckCompletesTheNoteButNeverMovesTheFirstSuccess() {
         assertEquals(Note.READY, StartupText.lateNote(Note.NO_ROUTE, Outcome.READY))
         assertEquals(Note.READY, StartupText.lateNote(Note.ADB_ONLY, Outcome.READY))

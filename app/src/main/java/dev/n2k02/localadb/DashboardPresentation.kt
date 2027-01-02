@@ -26,6 +26,31 @@ internal object DashboardPresentation {
         if (!finished) "Checking verified Android permissions…"
         else granted.size.toString() + " granted · " + unavailable.size + " unavailable"
 
+    /** Installation controls reflect availability, not merely APK selection.
+     * Privileged paths still revalidate live Binder and UID at execution time. */
+    data class InstallerActions(
+        val chooseEnabled: Boolean,
+        val showMethods: Boolean,
+        val systemEnabled: Boolean,
+        val shizukuEnabled: Boolean,
+    )
+
+    fun installerActions(selected: Boolean, busy: Boolean, pending: Boolean,
+                         activityAvailable: Boolean, shizukuReady: Boolean): InstallerActions {
+        val idle = !busy && !pending
+        val canInstall = selected && idle && activityAvailable
+        return InstallerActions(idle, selected, canInstall, canInstall && shizukuReady)
+    }
+
+    enum class InstallerPrimaryAction { CHOOSE, INSTALL, NONE }
+
+    fun installerPrimaryAction(selected: Boolean, busy: Boolean, pending: Boolean,
+                               installed: Boolean): InstallerPrimaryAction = when {
+        busy || pending -> InstallerPrimaryAction.NONE
+        !selected || installed -> InstallerPrimaryAction.CHOOSE
+        else -> InstallerPrimaryAction.INSTALL
+    }
+
     fun permissionCoverage(finished: Boolean, grantedCount: Int, unavailableCount: Int): Float? {
         if (!finished || grantedCount < 0 || unavailableCount < 0) return null
         val total = grantedCount + unavailableCount

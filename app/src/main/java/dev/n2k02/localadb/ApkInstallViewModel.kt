@@ -12,6 +12,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,23 +50,46 @@ internal data class ApkInstallUiState(
 internal class ApkInstallViewModel(application: Application) : AndroidViewModel(application) {
     val state = MutableStateFlow(ApkInstallUiState())
     val session: String = UUID.randomUUID().toString()
+    init { ApkInstallProvider.registerPopup(session) }
     private val app = getApplication<Application>()
     private var started = false
     private var priorVersion: Long? = null
     private var priorUpdate: Long? = null
     private var pendingCleanup = false
-
+    private var apkFilename = ""
+    private var nativeAttempt = false
+    private var nativeExpiry: Job? = null
     fun start(input: Uri?) {
         if (started) return
         started = true
+        stage(input)
+    }
+
+    fun selectAgain(input: Uri) {
+        if (!ApkInstallPolicy.canReselect(state.value.phase == ApkInstallUiState.Phase.ERROR, pendingCleanup)) return
+        stage(input)
+    }
+
+    fun pickerUnavailable() {
+        if (state.value.phase == ApkInstallUiState.Phase.ERROR) {
+            state.value = state.value.copy(message = "Android Files is unavailable. Open the APK from a file manager that shares read access.")
+        }
+    }
+
+    private fun stage(input: Uri?) {
         if (input == null || input.scheme != "content") {
             state.value = ApkInstallUiState(loading = false, phase = ApkInstallUiState.Phase.ERROR,
-                message = "Select an APK from a file manager",
+                message = "Choose an APK from Files to grant LocalADB read access.",
                 outcome = ApkInstallUiState.Outcome.FAILED)
             return
         }
+        state.value = ApkInstallUiState()
+        priorVersion = null
+        priorUpdate = null
+        apkFilename = ""
         viewModelScope.launch {
             try {
+                apkFilename = withContext(Dispatchers.IO) { InstallHistory.filename(app, input) }
                 val (info, bytes) = withContext(Dispatchers.IO) {
                     ApkInstallProvider.cleanupExpired(app)
                     val output = ApkInstallProvider.file(app, session)
@@ -123,9 +148,10 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                withContext(Dispatchers.IO) { runCatching { ApkInstallProvider.cleanup(app, session) } }
                 appLog.append("APK installer: validation failure (${failure.javaClass.simpleName})")
                 state.value = ApkInstallUiState(loading = false,
-                    message = failure.message ?: "Unable to stage APK",
+                    message = ApkInstallPolicy.stagingError(failure is SecurityException, failure is java.io.FileNotFoundException, failure.message),
                     phase = ApkInstallUiState.Phase.ERROR,
                     outcome = ApkInstallUiState.Outcome.FAILED)
             }
@@ -151,7 +177,7 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             }.getOrDefault(false)
         }
         if (!ready) {
-            resetReady("Shizuku is not ready. Start the Shizuku server or choose Native install.", error = true)
+            resetReady("Shizuku is not ready. Choose the APK again after starting Shizuku.", error = true)
             appLog.append("APK installer: Shizuku shell not ready")
             return@launch
         }
@@ -160,6 +186,9 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
             putExtra(ApkInstallForegroundService.EXTRA_SESSION, session)
             putExtra(ApkInstallForegroundService.EXTRA_PACKAGE, state.value.packageName)
             putExtra(ApkInstallForegroundService.EXTRA_NAME, state.value.name)
+            putExtra("apk_filename", apkFilename)
+            putExtra("prior_name", state.value.installedVersion.orEmpty())
+            putExtra("target_name", state.value.version)
             state.value.targetVersionCode?.let { putExtra(ApkInstallForegroundService.EXTRA_TARGET_VERSION, it) }
             putExtra(ApkInstallForegroundService.EXTRA_BASELINE_UNKNOWN, state.value.installedVersionUnknown)
             priorVersion?.let { putExtra(ApkInstallForegroundService.EXTRA_OLD_VERSION, it) }
@@ -201,9 +230,32 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
     fun installing(native: Boolean = false) {
         if (state.value.phase != ApkInstallUiState.Phase.READY &&
             state.value.phase != ApkInstallUiState.Phase.PERMISSION) return
+        nativeAttempt = native
+        if (native) InstallHistory.begin(app, session, state.value.packageName, state.value.name, "Android installer",
+            apkFilename, state.value.installedVersion.orEmpty(), priorVersion, state.value.version, state.value.targetVersionCode)
         state.value = state.value.copy(phase = ApkInstallUiState.Phase.INSTALLING,
             message = "", isError = false, outcome = ApkInstallUiState.Outcome.NONE,
             activitySteps = listOf(timedStep(if (native) "Opening Android package installer" else "Starting Shizuku installation service")))
+        if (native) {
+            // Android may fail to return an ActivityResult. Bound the lifetime of
+            // this private snapshot even if the installer never responds.
+            nativeExpiry?.cancel()
+            ApkInstallProvider.file(app, session).setLastModified(System.currentTimeMillis())
+            nativeExpiry = viewModelScope.launch {
+                delay(ApkInstallPolicy.NATIVE_INSTALL_TIMEOUT_MS)
+                if (nativeAttempt && state.value.phase == ApkInstallUiState.Phase.INSTALLING) {
+                    nativeAttempt = false
+                    val message = "Installer timed out. Installation not verified; check the installed version before retrying."
+                    pendingCleanup = true
+                    runCatching { app.revokeUriPermission(stagedUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    ApkInstallProvider.cleanup(app, session)
+                    InstallHistory.finish(app, session, "Not verified", message, state.value.activitySteps)
+                    state.value = state.value.copy(phase = ApkInstallUiState.Phase.RESULT,
+                        message = message, isError = true, outcome = ApkInstallUiState.Outcome.UNVERIFIED,
+                        activitySteps = (state.value.activitySteps + timedStep(message)).takeLast(250))
+                }
+            }
+        }
     }
 
     fun permissionRequired() {
@@ -212,7 +264,17 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
     }
 
     fun resetReady(message: String, error: Boolean = false) {
-        state.value = state.value.copy(phase = ApkInstallUiState.Phase.READY, message = message,
+        if (error) nativeExpiry?.cancel()
+        if (nativeAttempt && error) {
+            InstallHistory.finish(app, session, "Failed", message, state.value.activitySteps)
+            nativeAttempt = false
+        }
+        if (error) {
+            pendingCleanup = true
+            runCatching { app.revokeUriPermission(stagedUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            ApkInstallProvider.cleanup(app, session)
+        }
+        state.value = state.value.copy(phase = if (error) ApkInstallUiState.Phase.RESULT else ApkInstallUiState.Phase.READY, message = message,
             isError = error, sourceDetails = "",
             outcome = if (error) ApkInstallUiState.Outcome.FAILED else ApkInstallUiState.Outcome.NONE)
     }
@@ -231,6 +293,8 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
     }
 
     fun complete(resultSuccess: Boolean, cancelled: Boolean, requestedInstaller: String? = null) {
+        if (!nativeAttempt || state.value.phase != ApkInstallUiState.Phase.INSTALLING) return
+        nativeExpiry?.cancel()
         val verified = installed()
         val completedStep = when {
             cancelled -> "Android installation cancelled"
@@ -254,23 +318,31 @@ internal class ApkInstallViewModel(application: Application) : AndroidViewModel(
                 if (outcome == ApkInstallUiState.Outcome.FAILED) listOf(timedStep(text.take(180))) else emptyList()).takeLast(250),
             isError = outcome == ApkInstallUiState.Outcome.FAILED,
             sourceDetails = sourceDetails, outcome = outcome)
+        InstallHistory.finish(app, session, when (outcome) {
+            ApkInstallUiState.Outcome.SUCCESS -> "Installed"
+            ApkInstallUiState.Outcome.CANCELLED -> "Cancelled"
+            ApkInstallUiState.Outcome.UNVERIFIED -> "Not verified"
+            else -> "Failed"
+        }, listOf(text, sourceDetails).filter { it.isNotBlank() }.joinToString("\n"), state.value.activitySteps)
+        nativeAttempt = false
         appLog.append("APK installer: $text; " + sourceDetails.replace('\n', ' ').take(250))
         pendingCleanup = true
         // The installer has returned; no further content reads are expected.
-        app.revokeUriPermission(stagedUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { app.revokeUriPermission(stagedUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         ApkInstallProvider.cleanup(app, session)
     }
 
     fun abandon() {
         if (state.value.phase == ApkInstallUiState.Phase.INSTALLING || pendingCleanup) return
         pendingCleanup = true
-        app.revokeUriPermission(stagedUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { app.revokeUriPermission(stagedUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         ApkInstallProvider.cleanup(app, session)
     }
 
     override fun onCleared() {
         // Do not remove content while a system installer may still be reading it.
         if (state.value.phase != ApkInstallUiState.Phase.INSTALLING && !pendingCleanup) abandon()
+        ApkInstallProvider.unregisterPopup(session)
         super.onCleared()
     }
 }

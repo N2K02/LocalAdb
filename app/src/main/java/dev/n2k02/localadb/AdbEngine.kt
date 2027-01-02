@@ -112,11 +112,13 @@ internal object AdbEngine {
         helperRecovery = scope.launch {
             var wait = HelperCheckPace.FIRST_MS
             while (isActive && !AdbSettings.stopped(app)) {
-                NativeShizukuManager.refresh(app)
-                if (shared.state.value.connected && AdbSettings.get(app, AdbSettings.Option.WATCHDOG))
-                    NativeShizukuManager.maybeRecover(app)
+                val watching = shared.state.value.connected && AdbSettings.get(app, AdbSettings.Option.WATCHDOG)
+                // maybeRecover already refreshes once: no duplicate Binder probe.
+                if (watching) NativeShizukuManager.maybeRecover(app)
+                else NativeShizukuManager.refresh(app)
                 wait = HelperCheckPace.next(wait, shared.state.value.connected &&
                     NativeShizukuManager.state.value.serviceReady)
+                wait = NativeShizukuManager.adaptiveCheckPace(app, wait, watching)
                 delay(wait)
             }
         }

@@ -26,6 +26,8 @@ import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -42,7 +44,11 @@ import kotlinx.coroutines.withContext
 private data class PendingAndroidGrant(
     val app: AppAccess, val permission: String, val grant: Boolean,
 )
-private data class PendingShizukuGrant(val app: AppAccess, val grant: Boolean)
+private data class PendingShizukuGrant(
+    val selection: NativeShizukuManager.PermissionSelection, val grant: Boolean,
+) {
+    val target get() = selection.target
+}
 
 /**
  * LocalAdb is its OWN Shizuku manager: Binder-backed authorization is read/changed
@@ -54,18 +60,18 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val adb by AdbEngine.status.collectAsState()
-    val native by NativeShizukuManager.state.collectAsState()
+    val adb by AdbEngine.status.collectAsStateWithLifecycle()
+    val native by NativeShizukuManager.state.collectAsStateWithLifecycle()
 
     var apps by remember { mutableStateOf<List<AppAccess>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var scanError by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
-    var search by remember { mutableStateOf("") }
-    var selectedTypes by remember { mutableStateOf(setOf<String>()) }
-    var selectedAccess by remember { mutableStateOf(setOf("Shizuku")) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var selectedTypes by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var selectedAccess by rememberSaveable { mutableStateOf(arrayListOf("Shizuku")) }
     var filtersOpen by remember { mutableStateOf(false) }
-    var descending by remember { mutableStateOf(false) }
+    var descending by rememberSaveable { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<PendingAndroidGrant?>(null) }
     var changing by remember { mutableStateOf<String?>(null) }
@@ -74,25 +80,29 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
     var shizukuChanging by remember { mutableStateOf<Int?>(null) }
 
     DisposableEffect(lifecycle) {
+        var registering = true
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) refresh++
+            if (event == Lifecycle.Event.ON_RESUME && !registering) refresh++
         }
         lifecycle.lifecycle.addObserver(observer)
+        registering = false
         onDispose { lifecycle.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(refresh, native.serviceReady) {
         loading = true
         scanError = null
         try {
+            withFrameNanos { }
             withContext(Dispatchers.IO) { NativeShizukuManager.refresh(context) }
             val discovered = AppAccessRepository.list(context)
-            apps = discovered
-            // Binder readback and PackageManager lookups can block: keep them off the UI thread.
-            shizukuGrants = withContext(Dispatchers.IO) {
-                discovered.filter { it.shizukuClient }.associate { app ->
-                    app.uid to NativeShizukuManager.granted(context, app.uid)
-                }
+            // Publish one coherent scan after the Binder readback. Do not briefly
+            // render a new app list with permission flags from an older scan.
+            val grants = withContext(Dispatchers.IO) {
+                NativeShizukuManager.grantedBatch(context,
+                    discovered.filter { it.shizukuClient }.map { it.uid }.distinct())
             }
+            apps = discovered
+            shizukuGrants = grants
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             scanError = "Android app discovery failed: " +
@@ -103,10 +113,10 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
     }
 
     val visible = remember(apps, search, selectedTypes, selectedAccess, descending) {
-        AppAccessPolicy.filterSelection(apps, search, selectedTypes, selectedAccess, descending)
+        AppAccessPolicy.filterSelection(apps, search, selectedTypes.toSet(), selectedAccess.toSet(), descending)
     }
-    val numberOfClients = apps.count { it.shizukuClient }
-    val numberOfAndroidGrants = apps.sumOf { it.grantedAdbPermissions.size }
+    val numberOfClients = remember(apps) { apps.count { it.shizukuClient } }
+    val numberOfAndroidGrants = remember(apps) { apps.sumOf { it.grantedAdbPermissions.size } }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -119,7 +129,7 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, DashboardTone.INFO.accent.copy(alpha = 0.47f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(11.dp),
@@ -178,8 +188,7 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                                                 }
                                             },
                                             onClick = {
-                                                selectedTypes = if (kind in selectedTypes)
-                                                    selectedTypes - kind else selectedTypes + kind
+                                                selectedTypes = ArrayList(if (kind in selectedTypes) selectedTypes - kind else selectedTypes + kind)
                                             },
                                         )
                                     }
@@ -198,17 +207,15 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                                                     }
                                                 },
                                                 onClick = {
-                                                    selectedAccess = if (access in selectedAccess)
-                                                        selectedAccess - access
-                                                    else selectedAccess + access
+                                                    selectedAccess = ArrayList(if (access in selectedAccess) selectedAccess - access else selectedAccess + access)
                                                 },
                                             )
                                         }
                                     DropdownMenuItem(
                                         text = { Text("All apps · clear filters") },
                                         onClick = {
-                                            selectedTypes = emptySet()
-                                            selectedAccess = emptySet()
+                                            selectedTypes = arrayListOf()
+                                            selectedAccess = arrayListOf()
                                             filtersOpen = false
                                         },
                                     )
@@ -229,7 +236,7 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                             modifier = Modifier.size(36.dp),
                             enabled = !loading && changing == null && shizukuChanging == null) {
                             Icon(Icons.Rounded.Refresh, contentDescription = "Refresh apps",
-                                tint = DashboardTone.INFO.accent)
+                                tint = DashboardTone.INFO.uiAccent)
                         }
                     }
                     Text(numberOfClients.toString() + " Shizuku clients · " +
@@ -291,7 +298,7 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                             ModernStatusChip(
                                 if (app.shizukuClient) when (grant) {
                                     true -> "Granted"
-                                    false -> "Denied"
+                                    false -> "Not granted"
                                     null -> "Unknown"
                                 } else app.grantedAdbPermissions.size.toString() + " grants",
                                 if (app.shizukuClient) when (grant) {
@@ -327,11 +334,20 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         CompactPermissionSwitch(
+                                            accessibilityLabel = "Shizuku access for " + app.packageName,
                                             checked = grant == true,
-                                            enabled = native.serviceReady && grant != null &&
+                                            enabled = !loading && native.serviceReady && grant != null &&
                                                 shizukuChanging == null,
                                             onCheckedChange = { wanted ->
-                                                pendingShizuku = PendingShizukuGrant(app, wanted)
+                                                shizukuChanging = app.uid
+                                                scope.launch {
+                                                    try {
+                                                        NativeShizukuManager.capturePermissionTarget(
+                                                            context, app.packageName, app.uid).fold(
+                                                            onSuccess = { pendingShizuku = PendingShizukuGrant(it, wanted) },
+                                                            onFailure = { feedback = it.localizedMessage ?: "App identity unavailable" })
+                                                    } finally { shizukuChanging = null }
+                                                }
                                             },
                                         )
                                     }
@@ -368,7 +384,7 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         CompactPermissionSwitch(checked = granted,
-                                            enabled = adb.connected && grantable && changing == null,
+                                            enabled = !loading && adb.connected && grantable && changing == null,
                                             onCheckedChange = { wanted ->
                                                 pending = PendingAndroidGrant(app, permission, wanted)
                                             })
@@ -388,18 +404,19 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
             title = { Text(if (request.grant)
                 "Grant Shizuku API access?" else "Revoke Shizuku API access?") },
             text = { Text(
-                "App: " + request.app.label + "\nPackage: " + request.app.packageName +
+                "App: " + request.target.label + "\nPackage: " + request.target.packageName +
                 "\n\nShizuku access runs the app's privileged requests as shell UID 2000. " +
                 "Only grant this to apps you trust."
             ) },
             confirmButton = {
                 Button(onClick = {
                     pendingShizuku = null
-                    shizukuChanging = request.app.uid
+                    feedback = null
+                    shizukuChanging = request.target.uid
                     scope.launch {
                         try {
                             val result = NativeShizukuManager.changeGrant(
-                                context, request.app.uid, request.grant)
+                                context, request.selection, request.grant)
                             feedback = result.fold(
                                 onSuccess = { "Local Shizuku server confirmed the change." },
                                 onFailure = { "Shizuku grant failed: " +

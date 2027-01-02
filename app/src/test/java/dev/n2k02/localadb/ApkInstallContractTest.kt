@@ -1,5 +1,6 @@
 package dev.n2k02.localadb
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -7,6 +8,45 @@ import java.io.File
 import java.util.UUID
 
 class ApkInstallContractTest {
+    @Test fun inaccessibleApkOffersSystemDocumentPickerAndRestagesOnlyAfterError() {
+        val activity = File("src/main/java/dev/n2k02/localadb/ApkInstallActivity.kt").readText()
+        val model = File("src/main/java/dev/n2k02/localadb/ApkInstallViewModel.kt").readText()
+        assertTrue(activity.contains("ActivityResultContracts.OpenDocument()"))
+        assertTrue(activity.contains("Choose APK from Files"))
+        assertTrue(activity.contains("model.selectAgain(uri)"))
+        assertTrue(activity.contains("model.start(if (pickerPending) null else uri)"))
+        assertTrue(model.contains("ApkInstallPolicy.canReselect(state.value.phase == ApkInstallUiState.Phase.ERROR, pendingCleanup)"))
+        assertTrue(model.contains("failure is SecurityException"))
+        assertTrue(model.contains("app.contentResolver.openInputStream(input)"))
+        assertFalse(activity.contains("MANAGE_EXTERNAL_STORAGE"))
+    }
+
+    @Test fun nativeInstallerTimeoutRemovesStagedApkAndFencesLateResults() {
+        val model = File("src/main/java/dev/n2k02/localadb/ApkInstallViewModel.kt").readText()
+        val timeout = model.substringAfter("delay(ApkInstallPolicy.NATIVE_INSTALL_TIMEOUT_MS)")
+            .substringBefore("fun permissionRequired()")
+        assertTrue(timeout.contains("ApkInstallProvider.cleanup(app, session)"))
+        assertTrue(timeout.contains("Outcome.UNVERIFIED"))
+        assertTrue(timeout.contains("nativeAttempt = false"))
+        assertTrue(model.substringAfter("fun complete(").contains("if (!nativeAttempt || state.value.phase != ApkInstallUiState.Phase.INSTALLING) return"))
+    }
+
+    @Test fun apkImportUsesPrivateStorageWithoutBroadStoragePermissions() {
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        val provider = File("src/main/java/dev/n2k02/localadb/ApkInstallProvider.kt").readText()
+        val activity = File("src/main/java/dev/n2k02/localadb/ApkInstallActivity.kt").readText()
+        val model = File("src/main/java/dev/n2k02/localadb/ApkInstallViewModel.kt").readText()
+        for (permission in listOf("MANAGE_EXTERNAL_STORAGE", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE")) {
+            assertFalse(manifest.contains("android.permission." + permission))
+        }
+        assertTrue(provider.contains("File(context.cacheDir, \"apk_install\")"))
+        assertTrue(model.contains("ApkInstallProvider.file(app, session)"))
+        assertTrue(model.contains("app.contentResolver.openInputStream(input)"))
+        assertTrue(activity.contains("Intent.FLAG_GRANT_READ_URI_PERMISSION"))
+        assertFalse(model.contains("getExternalStorage"))
+        assertFalse(activity.contains("ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION"))
+    }
+
     @Test fun exportedHandlerFiltersOnlyApkMimeAndContentUris() {
         val xml = File("src/main/AndroidManifest.xml").readText()
         assertTrue(xml.contains("android:name=\".ApkInstallActivity\""))
@@ -46,8 +86,48 @@ class ApkInstallContractTest {
         assertTrue(activity.contains("model.abandon()"))
         assertFalse(activity.contains("if (model.state.value.phase == ApkInstallUiState.Phase.INSTALLING) return"))
         assertFalse(activity.contains("MainActivity::class.java"))
-        assertTrue(activity.contains("state.packageName != packageName"))
+        assertTrue(activity.contains("ApkInstallPopupPolicy.canOpenInstalledApp("))
         assertTrue(activity.contains("getLaunchIntentForPackage(state.packageName)"))
+    }
+
+    @Test fun successfulInstallNeverAutomaticallyLaunchesTarget() {
+        val activity = File("src/main/java/dev/n2k02/localadb/ApkInstallActivity.kt").readText()
+        val service = File("src/main/java/dev/n2k02/localadb/ApkInstallForegroundService.kt").readText()
+        val model = File("src/main/java/dev/n2k02/localadb/ApkInstallViewModel.kt").readText()
+        val direct = File("src/main/java/dev/n2k02/localadb/DirectApkInstallService.kt").readText()
+        val result = activity.substringAfter("// Dismissal is the primary action.")
+            .substringBefore("ApkInstallUiState.Phase.INSTALLING ->")
+        assertTrue(result.indexOf("Button(onClick = close") in 0 until result.indexOf("ApkInstallPopupPolicy.canOpenInstalledApp"))
+        assertTrue(result.contains("TextButton(onClick = {"))
+        assertTrue(result.contains("startActivity(launch)"))
+        assertEquals(1, Regex("startActivity\\(launch\\)").findAll(activity).count())
+        for (source in listOf(service, model, direct)) {
+            assertFalse(source.contains("getLaunchIntentForPackage"))
+            assertFalse(source.contains("startActivity("))
+            assertFalse(source.contains("am start"))
+        }
+        assertTrue(service.indexOf("ApkInstallProvider.cleanup(applicationContext, session)") <
+            service.lastIndexOf("publishResult(session, ok, completedMessage)"))
+    }
+
+    @Test fun popupOutlineUsesSharedThemeAccentAndRoundedSurface() {
+        val activity = File("src/main/java/dev/n2k02/localadb/ApkInstallActivity.kt").readText()
+        val surface = activity.substringAfter(".widthIn(max = 460.dp)")
+            .substringBefore("tonalElevation = 6.dp")
+        assertTrue(surface.contains("shape = MaterialTheme.shapes.extraLarge"))
+        assertTrue(surface.contains("border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))"))
+    }
+
+    @Test fun installerKeepsPrimaryActionsOutsideScrollableContent() {
+        val activity = File("src/main/java/dev/n2k02/localadb/ApkInstallActivity.kt").readText()
+        assertTrue(activity.contains("weight(1f, fill = false)"))
+        assertTrue(activity.indexOf(".verticalScroll(rememberScrollState())") <
+            activity.indexOf("// Footer is outside the scrolling content."))
+        assertTrue(activity.indexOf("// Footer is outside the scrolling content.") <
+            activity.indexOf("Button(onClick = ::beginAdbInstall"))
+        assertTrue(activity.contains("enabled = !closing.value && shizuku.serviceReady"))
+        assertTrue(activity.contains("ApkInstallPopupPolicy.stageLabel("))
+        assertTrue(activity.contains("LaunchedEffect(state.activitySteps.lastOrNull())"))
     }
 
     @Test fun eachApkSessionUsesUniqueConstrainedUri() {
@@ -62,6 +142,21 @@ class ApkInstallContractTest {
         assertTrue(vm.contains("ApkInstallPolicy.MAX_APK_BYTES"))
     }
 
+    @Test fun android17RestorePreventionStopsOnlyBeforeCommit() {
+        val direct = File("src/main/java/dev/n2k02/localadb/DirectApkInstallService.kt").readText()
+        val caller = File("src/main/java/dev/n2k02/localadb/AndroidAutoPackageInstaller.kt").readText()
+        assertTrue(caller.contains("val parsed = validateInstallCompatibility(context, file)"))
+        assertTrue(caller.contains("getPackagesForUid(info.uid)?.singleOrNull() == parsed.packageName"))
+        assertTrue(direct.contains("Binder.getCallingUid()"))
+        assertTrue(direct.contains("DirectInstallRestartPolicy.trustedCaller(callerPackages, callerUid)"))
+        assertTrue(direct.contains("DirectInstallRestartPolicy.canStopTarget(target, thirdParty)"))
+        assertTrue(direct.contains("listOf(\"--pkg\", target)"))
+        val transfer = direct.indexOf("stage(\"pm install-write: completed\")")
+        val stop = direct.indexOf("runCommand(DirectInstallRestartPolicy.stopArgs(target)")
+        val commit = direct.indexOf("val outcome = runCommand(listOf(\"install-commit\", id))")
+        assertTrue(transfer >= 0 && transfer < stop && stop < commit)
+    }
+
     @Test fun directInstallUsesGeneratedAidlAndShellSessions() {
         val activity = File("src/main/java/dev/n2k02/localadb/ApkInstallActivity.kt").readText()
         val model = File("src/main/java/dev/n2k02/localadb/ApkInstallViewModel.kt").readText()
@@ -72,7 +167,8 @@ class ApkInstallContractTest {
         assertTrue(activity.contains("Native install"))
         assertTrue(model.contains("Shizuku.getUid() == Process.SHELL_UID"))
         assertTrue(caller.contains("IDirectApkInstallService.Stub.asInterface"))
-        assertTrue(caller.contains("installer.installApk(fd, file.length(), requestedInstaller.orEmpty(), callback)"))
+        assertTrue(caller.contains("installer.installApk(fd, file.length(), requestedInstaller.orEmpty(),"))
+        assertTrue(caller.contains("parsed.packageName, stopBeforeCommit, callback)"))
         assertTrue(caller.contains("installer.serviceUid == Process.SHELL_UID"))
         assertTrue(helper.contains("IDirectApkInstallService.Stub()"))
         assertTrue(helper.contains("Process.myUid() == Process.SHELL_UID"))
@@ -144,7 +240,7 @@ class ApkInstallContractTest {
         assertTrue(code.contains("N2K02Theme"))
         assertTrue(code.contains("Dialog("))
         assertTrue(code.contains("usePlatformDefaultWidth = false"))
-        assertTrue(code.contains("Modifier.weight(1.38f)"))
+        assertTrue(code.contains("Text(\"Install with Shizuku\")"))
         assertTrue(code.contains("MaterialTheme.shapes.extraLarge"))
         assertTrue(code.contains("ActivityResultContracts.StartActivityForResult()"))
         assertTrue(code.contains("model.complete("))

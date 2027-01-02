@@ -8,7 +8,7 @@ import org.junit.Test
 
 class NavigationTest {
     @Test fun settingsSubpagesReturnToSettings() {
-        listOf(Page.ADB_CONNECTION, Page.STARTUP, Page.UPDATES).forEach {
+        listOf(Page.ADB_CONNECTION, Page.STARTUP, Page.INSTALL_HISTORY, Page.UPDATES).forEach {
             assertEquals(Page.SETTINGS, Navigation.back(it))
         }
     }
@@ -33,7 +33,7 @@ class NavigationTest {
         }
     }
     @Test fun settingsSubpagesCannotBecomeMainTabs() {
-        listOf(Page.ADB_CONNECTION, Page.STARTUP, Page.UPDATES, Page.COMMAND_LIBRARY).forEach { sub ->
+        listOf(Page.ADB_CONNECTION, Page.STARTUP, Page.INSTALL_HISTORY, Page.UPDATES, Page.COMMAND_LIBRARY).forEach { sub ->
             assertThrows(IllegalArgumentException::class.java) {
                 Navigation.selectTab(Page.HOME, sub)
             }
@@ -72,12 +72,12 @@ class NavigationTest {
     @Test fun swipeOnlyChangesMainTabsAndNeverQuitOrSubpages() {
         val source = java.io.File("src/main/java/dev/n2k02/localadb/LocalAdbScreen.kt")
             .readText()
-        assertTrue(source.contains("val mainTabs = listOf(Page.HOME, Page.APPS, Page.ADB, Page.SETTINGS)"))
+        assertTrue(source.contains("val mainTabs = remember { listOf(Page.HOME, Page.APPS, Page.ADB, Page.SETTINGS) }"))
         assertTrue(source.contains(".swipeTabNavigation("))
         assertTrue(source.contains("currentIndex < mainTabs.lastIndex"))
         assertTrue(source.contains("currentIndex > 0"))
         assertTrue(source.contains("TabVisitHistory.pop(visitedTabs)"))
-        assertTrue(source.contains("Page.COMMAND_LIBRARY, Page.ADB_CONNECTION, Page.STARTUP, Page.UPDATES"))
+        assertTrue(source.contains("Page.COMMAND_LIBRARY, Page.ADB_CONNECTION, Page.STARTUP, Page.INSTALL_HISTORY, Page.UPDATES"))
     }
 
     @Test fun swipeDoesNotStealVerticalScrollOrHorizontalTerminalSelection() {

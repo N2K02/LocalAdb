@@ -45,14 +45,13 @@ class ShizukuNativeLibrariesTest {
     @Test fun serverStagesRishBeforeForkingAppProcess() {
         val s = java.io.File(
             "src/main/java/dev/n2k02/localadb/NativeShizukuManager.kt").readText()
-        assertTrue(s.indexOf("localadb_rish_ready") <
-            s.indexOf("Launching Shizuku-Next native starter"))
-        assertTrue(s.contains("native.shellRishPath(dir)"))
-        assertTrue(s.contains("native.serverAbi"))
-        assertTrue(s.contains("rishUri"))
-        assertTrue(s.contains(".embedded-shizuku/rish"))
-        assertTrue(s.contains("content read --uri"))
-        assertTrue(s.contains("Shizuku child process crashed"))
+        val plan = java.io.File("src/main/java/dev/n2k02/localadb/ShizukuSupervisorPlan.kt").readText()
+        assertTrue(s.indexOf("val ordered = listOf(ShizukuSupervisorPlan.Payload.SUPERVISOR)") in 0 until s.indexOf("ShizukuSupervisorPlan.command(ShizukuSupervisorPlan.Operation.LAUNCH"))
+        assertTrue(plan.contains("Payload.RISH ->"))
+        assertTrue(plan.contains("librish.so"))
+        assertTrue(plan.contains("content read --uri"))
+        assertTrue(plan.contains("RISH(\"rish\", 644)"))
+        assertTrue(s.contains("if (binderReady(app))"))
     }
 
     @Test fun nativeLibrariesAreVerifiedAndNeverExposedToNonShellApps() {

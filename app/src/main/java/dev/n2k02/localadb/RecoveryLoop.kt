@@ -41,20 +41,13 @@ internal object RecoveryLoop {
 
     /** ADB can only listen on TCP/5555, or on Wireless debugging while Wi-Fi is connected. */
     fun route(tcpAllowed: Boolean, tcpListening: Boolean, wifi: Boolean, wireless: Boolean,
-              restore: RestorePolicy.Decision): Route = when {
-        (tcpAllowed && tcpListening) || (wifi && wireless) -> Route.OPEN
-        !wifi -> Route.NO_WIFI
-        restore == RestorePolicy.Decision.RESTORE || restore == RestorePolicy.Decision.RESTORE_LATER -> Route.SOON
-        else -> Route.CLOSED
-    }
+              restore: RestorePolicy.Decision): Route =
+        NativeShizukuLifecycle.recoveryRoute(tcpAllowed, tcpListening, wifi, wireless,
+            restore == RestorePolicy.Decision.RESTORE || restore == RestorePolicy.Decision.RESTORE_LATER)
 
     /** How long a missing listener is worth waiting for. The 15-minute check must stay cheap. */
-    fun patience(route: Route, patient: Boolean): Long = when (route) {
-        Route.OPEN -> 0L
-        Route.SOON -> if (patient) Long.MAX_VALUE else CHECK_SETTLE_MS
-        Route.NO_WIFI -> if (patient) Long.MAX_VALUE else 0L
-        Route.CLOSED -> if (patient) BOOT_SETTLE_MS else 0L
-    }
+    fun patience(route: Route, patient: Boolean): Long =
+        NativeShizukuLifecycle.routePatience(route, patient)
 
     suspend fun run(phone: Phone, budgetMs: Long, patient: Boolean, now: () -> Long): Outcome {
         val began = now()
@@ -143,7 +136,7 @@ internal object AdbWorkerStartPolicy {
  * user does not spend its battery searching.
  */
 internal object MissedRecovery {
-    fun due(misses: Int): Boolean = misses < 4 || misses % 8 == 0
+    fun due(misses: Int): Boolean = NativeShizukuLifecycle.missedRecoveryDue(misses)
 }
 
 internal object RestorePolicy {

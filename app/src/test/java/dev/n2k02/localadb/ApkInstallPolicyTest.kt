@@ -5,6 +5,38 @@ import org.junit.Test
 import java.util.UUID
 
 class ApkInstallPolicyTest {
+    @Test fun deniedOrExpiredUriCanBeReselectedWithoutExposingProviderDetails() {
+        val secret = "content://media/external/downloads/40646"
+        val denied = ApkInstallPolicy.stagingError(true, false, secret)
+        val missing = ApkInstallPolicy.stagingError(false, true, secret)
+        org.junit.Assert.assertTrue(denied.contains("Downloads"))
+        org.junit.Assert.assertTrue(missing.contains("Choose"))
+        org.junit.Assert.assertFalse(denied.contains(secret))
+        org.junit.Assert.assertFalse(missing.contains(secret))
+        org.junit.Assert.assertTrue(ApkInstallPolicy.canReselect(true, false))
+        org.junit.Assert.assertFalse(ApkInstallPolicy.canReselect(false, false))
+        org.junit.Assert.assertFalse(ApkInstallPolicy.canReselect(true, true))
+    }
+
+    @Test fun expiredCacheIsCleanedOnlyWhenNotActive() {
+        val now = 1_800_000_000_000L
+        val age = ApkInstallPolicy.ABANDONED_APK_AGE_MS
+        assertEquals(600_000L, ApkInstallPolicy.NATIVE_INSTALL_TIMEOUT_MS)
+        assertTrue(age > ApkInstallPolicy.NATIVE_INSTALL_TIMEOUT_MS)
+        assertFalse(ApkInstallPolicy.expiredTemporaryFile(now - age + 1, now, false))
+        assertTrue(ApkInstallPolicy.expiredTemporaryFile(now - age, now, false))
+        assertFalse(ApkInstallPolicy.expiredTemporaryFile(now - age, now, true))
+        assertFalse(ApkInstallPolicy.expiredTemporaryFile(now + 1, now, false))
+        assertFalse(ApkInstallPolicy.expiredTemporaryFile(0, now, false))
+        val file = java.io.File.createTempFile("localadb-apk", ".apk")
+        try {
+            file.writeText("temporary snapshot")
+            assertTrue(ApkInstallPolicy.deleteTemporaryFile(file))
+            assertFalse(file.exists())
+            assertTrue(ApkInstallPolicy.deleteTemporaryFile(file))
+        } finally { file.delete() }
+    }
+
     @Test fun acceptsOnlyCanonicalSessionIds() {
         val good = UUID.randomUUID().toString()
         assertTrue(ApkInstallPolicy.validSession(good))

@@ -2,6 +2,7 @@ package dev.n2k02.localadb
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.pm.PackageInstaller
 import android.os.Build
 
 /**
@@ -15,6 +16,7 @@ internal object DirectInstallAttribution {
         val initiating: String? = null,
         val installing: String? = null,
         val failure: String? = null,
+        val packageSource: Int? = null,
     )
 
     // No user-facing switch: use Play attribution when Play is available.
@@ -54,7 +56,8 @@ internal object DirectInstallAttribution {
     fun readBack(context: Context, packageName: String): Source = try {
         if (Build.VERSION.SDK_INT >= 30) {
             val source = context.packageManager.getInstallSourceInfo(packageName)
-            Source(true, source.initiatingPackageName, source.installingPackageName)
+            Source(true, source.initiatingPackageName, source.installingPackageName,
+                packageSource = if (Build.VERSION.SDK_INT >= 33) source.packageSource else null)
         } else {
             @Suppress("DEPRECATION")
             val installing = context.packageManager.getInstallerPackageName(packageName)
@@ -63,6 +66,21 @@ internal object DirectInstallAttribution {
     } catch (failure: Exception) {
         Source(false, failure = failure.message ?: failure.javaClass.simpleName)
     }
+
+    fun sourceCategory(source: Int?): String = when (source) {
+        null -> "Not available"
+        PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED -> "Unspecified"
+        PackageInstaller.PACKAGE_SOURCE_STORE -> "Store"
+        PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE -> "Local file"
+        PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE -> "Downloaded file"
+        PackageInstaller.PACKAGE_SOURCE_OTHER -> "Other"
+        else -> "Unknown ($source)"
+    }
+
+    fun observedSource(source: Source): String = if (!source.available) "Unavailable"
+        else "Requested by: " + (source.initiating ?: "Not recorded") +
+            "\nInstalled by: " + (source.installing ?: "Not recorded") +
+            "\nPackage source: " + sourceCategory(source.packageSource)
 
     fun verdict(requested: String?, source: Source): String = when {
         !source.available -> "Installer source could not be verified."
@@ -85,5 +103,7 @@ internal object DirectInstallAttribution {
         append(source.installing ?: "Not recorded")
         append("\nInitiating package: ")
         append(source.initiating ?: "Not recorded")
+        append("\nPackage source: ")
+        append(sourceCategory(source.packageSource))
     }
 }

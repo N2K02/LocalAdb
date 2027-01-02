@@ -17,6 +17,14 @@ class DashboardPresentationTest {
             DashboardPresentation.permissionName("android.permission.READ_LOGS"))
     }
 
+    @Test fun permissionCardDoesNotRequestUnnecessaryStorageAccess() {
+        val screen = java.io.File("src/main/java/dev/n2k02/localadb/LocalAdbScreen.kt").readText()
+        val manifest = java.io.File("src/main/AndroidManifest.xml").readText()
+        assertTrue(screen.contains("title = \"Android permissions\""))
+        assertTrue(!screen.contains("Allow all files access"))
+        assertTrue(!manifest.contains("android.permission.MANAGE_EXTERNAL_STORAGE"))
+    }
+
     @Test fun permissionSummaryReflectsAndroidVerifiedReadback() {
         val granted = setOf("android.permission.ACCESS_LOCAL_NETWORK",
             "android.permission.NEARBY_WIFI_DEVICES")
@@ -33,6 +41,44 @@ class DashboardPresentationTest {
         assertNull(DashboardPresentation.permissionCoverage(true, -1, 0))
         assertEquals(1f, DashboardPresentation.permissionCoverage(true, 3, 0)!!, 0.0001f)
         assertEquals(0.5f, DashboardPresentation.permissionCoverage(true, 2, 2)!!, 0.0001f)
+    }
+
+    @Test fun installerActionsRespectSelectionActivityAndLiveShizuku() {
+        for (selected in listOf(false, true))
+            for (busy in listOf(false, true))
+                for (pending in listOf(false, true))
+                    for (activity in listOf(false, true))
+                        for (ready in listOf(false, true)) {
+                            val actions = DashboardPresentation.installerActions(selected, busy, pending, activity, ready)
+                            val idle = !busy && !pending
+                            assertEquals(idle, actions.chooseEnabled)
+                            assertEquals(selected, actions.showMethods)
+                            assertEquals(idle && selected && activity, actions.systemEnabled)
+                            assertEquals(idle && selected && activity && ready, actions.shizukuEnabled)
+                        }
+    }
+
+    @Test fun installerPrimaryActionReflectsAllStateCombinations() {
+        for (selected in listOf(false, true))
+            for (busy in listOf(false, true))
+                for (pending in listOf(false, true))
+                    for (installed in listOf(false, true)) {
+                        val expected = when {
+                            busy || pending -> DashboardPresentation.InstallerPrimaryAction.NONE
+                            !selected || installed -> DashboardPresentation.InstallerPrimaryAction.CHOOSE
+                            else -> DashboardPresentation.InstallerPrimaryAction.INSTALL
+                        }
+                        assertEquals(expected, DashboardPresentation.installerPrimaryAction(
+                            selected, busy, pending, installed))
+                    }
+    }
+
+    @Test fun installerButtonsUseAvailabilityPolicy() {
+        val source = java.io.File("src/main/java/dev/n2k02/localadb/AndroidAutoInstallerCard.kt").readText()
+        assertTrue(source.contains("if (actions.showMethods) {"))
+        assertEquals(2, "enabled = actions.shizukuEnabled".toRegex().findAll(source).count())
+        assertTrue(source.contains("enabled = actions.systemEnabled"))
+        assertTrue(source.contains("server.serviceReady && !server.starting && !server.stopping"))
     }
 
     @Test fun homePermissionChipsAlwaysUseVerifiedSets() {
@@ -54,8 +100,14 @@ class DashboardPresentationTest {
             "src/main/java/dev/n2k02/localadb/LocalAdbScreen.kt").readText()
         val home = source.substringAfter("private fun HomePage(")
             .substringBefore("private fun SettingsPage(")
-        assertTrue(home.contains("AppAccessRepository.list(context.applicationContext)"))
-        assertTrue(home.contains("available.count { it.shizukuClient }"))
-        assertTrue(home.contains("available.sumOf { it.grantedAdbPermissions.size }"))
+        assertTrue(home.contains("AppAccessRepository.dashboardCounts(context.applicationContext)"))
+        val repo = java.io.File("src/main/java/dev/n2k02/localadb/AppAccessRepository.kt").readText()
+        val counts = repo.substringAfter("suspend fun dashboardCounts(").substringBefore("suspend fun list(")
+        assertTrue(counts.contains("eligiblePackages(context)"))
+        assertTrue(counts.contains("if (pkg.shizuku) clients++"))
+        assertTrue(counts.contains("pm.checkPermission(it, pkg.packageName)"))
+        assertTrue(!counts.contains("loadLabel"))
+        assertTrue(!counts.contains("getLaunchIntentForPackage"))
+        assertTrue(!counts.contains("isGrantable"))
     }
 }

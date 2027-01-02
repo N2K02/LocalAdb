@@ -44,6 +44,31 @@ class AndroidAutoInstallPolicyTest {
         assertFalse(policy.isSelectedInstall(null, 101, 11, 10, true))
     }
 
+    @Test fun verifiesOnlyFreshInstallationWithExactCurrentSigningIdentity() {
+        val expected = setOf("signer-a", "signer-b")
+        assertTrue(policy.verifiedNewInstall(101, 101, 11, 10, expected, expected))
+        assertFalse(policy.verifiedNewInstall(101, 101, 10, 10, expected, expected))
+        assertFalse(policy.verifiedNewInstall(100, 101, 11, 10, expected, expected))
+        assertFalse(policy.verifiedNewInstall(101, 101, 11, 10, expected, setOf("signer-a")))
+        assertFalse(policy.verifiedNewInstall(101, 101, 11, 10, expected, expected + "extra"))
+        assertFalse(policy.verifiedNewInstall(101, 101, 11, 10, emptySet(), emptySet()))
+        assertFalse(policy.sameSigners(expected, emptySet()))
+    }
+
+    @Test fun immutableSessionAndReadbackAreVerifiedBeforeReportingSuccess() {
+        val source = java.io.File("src/main/java/dev/n2k02/localadb/AndroidAutoPackageInstaller.kt").readText()
+        val launch = source.substringAfter("private fun launch(").substringBefore("private suspend fun launchVerifiedInstaller(")
+        assertTrue(launch.indexOf("file.copyTo(snapshot)") < launch.indexOf("validateInstallCompatibility(activity, snapshot)"))
+        assertTrue(launch.contains("actual.packageName == staged.packageName"))
+        assertTrue(launch.contains("sameSigners(signers(staged), signers(actual))"))
+        val verify = source.substringAfter("private fun verifyAfterLaunch(").substringBefore("private fun finishAttempt(")
+        assertTrue(verify.contains("verifiedNewInstall("))
+        assertTrue(verify.contains("session.signers, signers(now)"))
+        assertTrue(verify.contains("SystemClock.elapsedRealtime() >= session.expiresAt"))
+        assertFalse(verify.contains("resultCode == Activity.RESULT_OK"))
+        assertTrue(launch.contains("delay((session.expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0))"))
+    }
+
     @Test fun shellLaunchKeepsApkReadGrantAndSystemConfirmation() {
         val component = "com.miui.packageinstaller/.InstallActivity"
         val uri = "content://dev.n2k02.localadb.android-auto-apk/selected.apk"
@@ -114,7 +139,7 @@ class AndroidAutoInstallPolicyTest {
 
     @Test fun aaInstallerKeepsSystemAndDirectOptionsWithoutComparisonUi() {
         val card = java.io.File("src/main/java/dev/n2k02/localadb/AndroidAutoInstallerCard.kt").readText()
-        assertTrue(card.contains("AndroidAutoPackageInstaller::installViaShizuku)"))
+        assertTrue(card.contains("activity?.installAssistedApk()"))
         assertTrue(card.contains("AndroidAutoPackageInstaller::installDirectFromHome)"))
         assertTrue(card.contains("installApkWithSystem()"))
         assertFalse(card.contains("Compare AABrowser / AAYouTube"))
@@ -131,7 +156,7 @@ class AndroidAutoInstallPolicyTest {
         assertTrue(verification.contains("attempt !== session"))
         assertTrue(verification.contains("index == delays.lastIndex"))
         assertTrue(verification.contains("Activity.RESULT_CANCELED"))
-        assertTrue(verification.contains("if (resultCode == null && !expired)"))
+        assertTrue(verification.contains("if (resultCode == null && !deadlineReached)"))
         assertTrue(verification.contains("Still awaiting Android installer confirmation."))
         assertTrue(installer.contains("withTimeoutOrNull(15_000) { attached.await() }"))
         assertFalse(verification.contains("launch(activity,"))
@@ -183,7 +208,18 @@ class AndroidAutoInstallPolicyTest {
             direct.indexOf("task = scope.launch"))
         assertTrue(system.contains("cleanupExpired(activity, activeSession = attempt?.id)"))
         assertTrue(provider.contains("id != activeSession"))
-        assertTrue(direct.contains("AndroidAutoInstallPolicy.isSelectedInstall("))
+        assertTrue(direct.contains("AndroidAutoInstallPolicy.verifiedNewInstall("))
+    }
+
+    @Test fun terminalHomeInstallsDiscardPrivateSelectionAndKeepResults() {
+        val installer = java.io.File("src/main/java/dev/n2k02/localadb/AndroidAutoPackageInstaller.kt").readText()
+        val direct = installer.substringAfter("fun installDirectFromHome(").substringBefore("private fun compatibleSigner(")
+        assertTrue(direct.indexOf("verifiedNewInstall(") < direct.indexOf("discardSelectionFile(app)"))
+        assertTrue(direct.substringAfter("catch (failure: Exception)").contains("discardSelectionFile(app)"))
+        assertTrue(installer.substringAfter("private fun releaseAttempt(").substringBefore("private fun discardSelectionFile(").contains("discardSelectionFile(context)"))
+        assertTrue(installer.contains("Installer session expired. Temporary APK removed"))
+        val card = java.io.File("src/main/java/dev/n2k02/localadb/AndroidAutoInstallerCard.kt").readText()
+        assertTrue(card.contains("selected = state.selectionAvailable"))
     }
 
     @Test fun quitClearsInstallerSessionBeforeStoppingShizuku() {

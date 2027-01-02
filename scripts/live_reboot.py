@@ -62,7 +62,7 @@ def switch():
 
 
 def on_home(button):
-    """Presses a button of the Shizuku card, which starts collapsed."""
+    """Presses a button of the Shizuku card, expanding it only if necessary."""
     ui.adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity")
     ui.tap(ui.wait_for("Home"))
     until("Home shows a verified ADB", shows("Authorized ADB shell"), 60)

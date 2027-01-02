@@ -15,9 +15,15 @@ class ShizukuUidReadinessContractTest {
         assertTrue(s.contains("Waiting for verified ADB shell UID 2000 before restarting Shizuku"))
         assertTrue(s.contains("AdbEngine.status.value.connected || !AdbTransport.isConnected"))
         assertTrue(s.contains("AdbTransport.exec(\"id -u\", 3_000)"))
-        assertTrue(s.indexOf("if (!AdbEngine.status.value.connected || !AdbTransport.isConnected) {",
-            s.indexOf("fun restart(context")) <
-            s.indexOf("launch?.cancel()", s.indexOf("fun restart(context")))
+        val restart = s.substringAfter("fun restart(context")
+            .substringBefore("private suspend fun stopLocked(")
+        val gate = restart.indexOf("if (!AdbEngine.status.value.connected || !AdbTransport.isConnected) {")
+        val cancel = restart.indexOf("previous?.cancel()")
+        assertTrue(gate in 0 until cancel)
+        val deferred = restart.substring(gate, cancel)
+        assertTrue(deferred.contains("pendingRestart = true"))
+        assertTrue(deferred.contains("return"))
+        assertTrue(restart.indexOf("previous?.join()") in cancel until restart.indexOf("stopLocked(app, restarting = true)"))
     }
 
     @Test fun helperRequiresLiveShizukuIndependentlyOfAdbAndClosesLateCallbacks() {

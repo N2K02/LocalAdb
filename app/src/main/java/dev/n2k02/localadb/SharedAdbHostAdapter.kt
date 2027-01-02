@@ -53,6 +53,10 @@ internal object SharedAdbHostAdapter {
                 // before Shizuku and permission bootstrap check legacy status.
                 if (AdbSettings.stopped(app)) return
                 AdbEngine.publishVerified(adb)
+                if (adb.state.value.connected && NativeShizukuManager.manuallyStopped(app)) {
+                    StartupReport.recordVerifiedShell(app, manuallyStopped = true,
+                        binderReady = NativeShizukuManager.serving(app))
+                }
                 NativeShizukuManager.start(app)
                 AdbPermissionBootstrap.configure(app)
                 Resilience.onVerifiedShell(app)

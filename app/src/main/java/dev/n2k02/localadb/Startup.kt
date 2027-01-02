@@ -1,6 +1,7 @@
 package dev.n2k02.localadb
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
@@ -21,7 +22,8 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,13 +48,25 @@ internal object StartupReport {
         .putLong(AT, System.currentTimeMillis()).putInt(BOOT, AdbSettings.boot(c)).apply()
 
     fun waiting(c: Context) = save(c, StartupText.Note.WAITING)
-    fun record(c: Context, outcome: RecoveryLoop.Outcome, again: Boolean) {
-        StartupText.noteFor(outcome, again)?.let { save(c, it) }
+    @Synchronized fun record(c: Context, outcome: RecoveryLoop.Outcome, again: Boolean) {
+        StartupText.workerNote(last(c)?.first, outcome, again)?.let { save(c, it) }
     }
     /** The 15-minute check may find what the start after the restart had not reached yet. */
-    fun recordLate(c: Context, outcome: RecoveryLoop.Outcome) {
+    @Synchronized fun recordLate(c: Context, outcome: RecoveryLoop.Outcome) {
         StartupText.lateNote(last(c)?.first, outcome)?.let { save(c, it) }
     }
+
+    // A confirmed shell connection may finish after the boot worker returns.
+    // Only complete a current-boot report, and never infer Shizuku readiness.
+    @Synchronized fun recordVerifiedShell(c: Context, manuallyStopped: Boolean, binderReady: Boolean) {
+        StartupText.verifiedShellNote(last(c)?.first, manuallyStopped, binderReady)
+            ?.let { save(c, it) }
+    }
+
+    fun observe(c: Context, listener: SharedPreferences.OnSharedPreferenceChangeListener) =
+        prefs(c).registerOnSharedPreferenceChangeListener(listener)
+    fun removeObserver(c: Context, listener: SharedPreferences.OnSharedPreferenceChangeListener) =
+        prefs(c).unregisterOnSharedPreferenceChangeListener(listener)
 
     /** The note and its time, only while it is about the current restart. */
     fun last(c: Context): Pair<StartupText.Note, Long>? {
@@ -83,11 +97,20 @@ internal fun StartupPage(modifier: Modifier = Modifier) {
     val context = LocalContext.current.applicationContext
     var on by remember { mutableStateOf(AdbSettings.get(context, AdbSettings.Option.START_ON_BOOT)) }
     // The permission follows the switch a moment later, once the shell has confirmed it.
-    val permissions by AdbPermissionBootstrap.state.collectAsState()
-    val shizuku by NativeShizukuManager.state.collectAsState()
+    val permissions by AdbPermissionBootstrap.state.collectAsStateWithLifecycle()
+    val shizuku by NativeShizukuManager.state.collectAsStateWithLifecycle()
     val (ready, status) = remember(on, permissions, shizuku) { StartupText.ready(startupFacts(context)) }
-    val last = remember(on, permissions, shizuku) {
-        StartupReport.last(context)?.let { (note, at) ->
+    var report by remember(context) { mutableStateOf(StartupReport.last(context)) }
+    DisposableEffect(context) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            report = StartupReport.last(context)
+        }
+        StartupReport.observe(context, listener)
+        report = StartupReport.last(context)
+        onDispose { StartupReport.removeObserver(context, listener) }
+    }
+    val last = remember(report) {
+        report?.let { (note, at) ->
             StartupText.last(note, DateFormat.getTimeFormat(context).format(Date(at)))
         }
     }
