@@ -19,7 +19,7 @@ internal object ApkInstallPopupPolicy {
 
     /** User-facing stages do not expose shell commands or imply a completed install. */
     fun stageLabel(stage: String?): String {
-        val detail = stage?.substringAfter("  ", stage).orEmpty()
+        val detail = stage.orEmpty().substringAfter("  ")
         return when {
             detail.startsWith("Validating APK") -> "Checking APK compatibility"
             detail.startsWith("Connecting to Shizuku") ||
