@@ -81,12 +81,14 @@ pub(super) fn closest(input: &[u8]) -> Option<i64> {
         if score == 0 || score > reach {
             continue;
         }
-        if score < best {
-            best = score;
-            pick = i;
-        } else if score == best {
+        match score.cmp(&best) {
+            core::cmp::Ordering::Less => {
+                best = score;
+                pick = i;
+            }
             // Equal distance is ambiguous; never guess a command.
-            pick = 0;
+            core::cmp::Ordering::Equal => pick = 0,
+            core::cmp::Ordering::Greater => {}
         }
     }
     if !tail.is_empty() {
