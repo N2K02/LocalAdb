@@ -148,7 +148,7 @@ class ApkInstallContractTest {
         assertTrue(caller.contains("val parsed = validateInstallCompatibility(context, file)"))
         assertTrue(caller.contains("getPackagesForUid(info.uid)?.singleOrNull() == parsed.packageName"))
         assertTrue(direct.contains("Binder.getCallingUid()"))
-        assertTrue(direct.contains("DirectInstallRestartPolicy.trustedCaller(callerPackages)"))
+        assertTrue(direct.contains("DirectInstallRestartPolicy.trustedCaller(callerPackages, callerUid)"))
         assertTrue(direct.contains("DirectInstallRestartPolicy.canStopTarget(target, thirdParty)"))
         assertTrue(direct.contains("listOf(\"--pkg\", target)"))
         val transfer = direct.indexOf("stage(\"pm install-write: completed\")")

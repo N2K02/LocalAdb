@@ -595,7 +595,7 @@ internal object AndroidAutoPackageInstaller {
         val requestedInstaller = DirectInstallAttribution.requestedInstaller(context)
         val args = Shizuku.UserServiceArgs(ComponentName(context, DirectApkInstallService::class.java))
             .tag("direct-apk-aidl-v3")
-            .version(6)
+            .version(7)
             .processNameSuffix("apk_aidl_v3")
             .daemon(false)
         val attached = CompletableDeferred<IBinder>()

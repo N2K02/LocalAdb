@@ -47,12 +47,13 @@ class DirectApkInstallService : IDirectApkInstallService.Stub() {
         var session: String? = null
         try {
             if (stopBeforeCommit) {
+                stage("Checking package update eligibility")
                 check(DirectInstallRestartPolicy.primaryAppUid(callerUid)) {
                     "Package-update stop is restricted to the primary user"
                 }
                 val callerPackages = runCommand(listOf("list", "packages", "--user", "0",
                     "--uid", callerUid.toString()))
-                check(DirectInstallRestartPolicy.trustedCaller(callerPackages)) {
+                check(DirectInstallRestartPolicy.trustedCaller(callerPackages, callerUid)) {
                     "Package-update stop requires the exclusive LocalADB UID"
                 }
                 val thirdParty = runCommand(listOf("list", "packages", "-3", "--user", "0", target))
@@ -113,6 +114,9 @@ class DirectApkInstallService : IDirectApkInstallService.Stub() {
             stage("pm install-commit: completed")
             session = null
             return "Success"
+        } catch (failure: Exception) {
+            Log.w(TAG, "Direct APK installation failed: ${failure.javaClass.simpleName}", failure)
+            throw failure
         } finally {
             session?.let { id ->
                 runCatching { runCommand(listOf("install-abandon", id)) }

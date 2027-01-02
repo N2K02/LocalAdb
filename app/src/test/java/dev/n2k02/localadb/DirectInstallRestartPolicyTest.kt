@@ -20,9 +20,14 @@ class DirectInstallRestartPolicyTest {
     }
 
     @Test fun callerAndTargetMustMatchExactPackage() {
-        assertTrue(p.trustedCaller("package:dev.n2k02.localadb"))
-        assertFalse(p.trustedCaller("package:dev.n2k02.localadb.other"))
-        assertFalse(p.trustedCaller("package:dev.n2k02.localadb\npackage:example.other"))
+        assertTrue(p.trustedCaller("package:dev.n2k02.localadb uid:10234", 10234))
+        assertTrue(p.trustedCaller("  package:dev.n2k02.localadb uid:10234\n", 10234))
+        assertFalse(p.trustedCaller("package:dev.n2k02.localadb", 10234))
+        assertFalse(p.trustedCaller("package:dev.n2k02.localadb uid:10235", 10234))
+        assertFalse(p.trustedCaller("package:dev.n2k02.localadb.other uid:10234", 10234))
+        assertFalse(p.trustedCaller("package:dev.n2k02.localadb uid:10234\npackage:example.other uid:10234", 10234))
+        assertFalse(p.trustedCaller("package:dev.n2k02.localadb uid:10234,10235", 10234))
+        assertFalse(p.trustedCaller("package:dev.n2k02.localadb uid:2000", 2000))
         assertTrue(p.canStopTarget("example.app", "package:example.app\npackage:example.app.other"))
         assertFalse(p.canStopTarget("example.app", "package:example.app.other"))
         assertFalse(p.canStopTarget("dev.n2k02.localadb", "package:dev.n2k02.localadb"))

@@ -16,7 +16,14 @@ internal object DirectInstallRestartPolicy {
         .map { it.trim() }.filter { it.startsWith("package:") }
         .map { it.removePrefix("package:") }.toSet()
 
-    fun trustedCaller(output: String): Boolean = packages(output) == setOf(LOCALADB)
+    /** Android pm --uid implies UID display, e.g. package:example.app uid:10234.
+     * Require the exact verified identity, not a prefix or shared UID. */
+    fun trustedCaller(output: String, callerUid: Int): Boolean {
+        if (!primaryAppUid(callerUid)) return false
+        val rows = output.lineSequence().map { it.trim() }
+            .filter { it.startsWith("package:") }.toList()
+        return rows == listOf("package:$LOCALADB uid:$callerUid")
+    }
     fun canStopTarget(target: String, thirdPartyOutput: String): Boolean =
         validPackage(target) && target != LOCALADB && target in packages(thirdPartyOutput)
 
