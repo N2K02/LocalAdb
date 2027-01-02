@@ -25,6 +25,7 @@ class VerifyUpdaterCore(unittest.TestCase):
             struct.pack_into("<HH", data, 42 if cls == 1 else 54, 32 if cls == 1 else 56, 1)
             struct.pack_into("<I", data, 64, 1)
             struct.pack_into("<I" if cls == 1 else "<Q", data, 64 + (28 if cls == 1 else 48), 16384)
+            data.extend(v.SLIM)
             self.data[abi] = data
         self.write(self.aar, "jni")
         v.EXPECTED_SHA = hashlib.sha256(self.aar.read_bytes()).hexdigest()
@@ -33,13 +34,15 @@ class VerifyUpdaterCore(unittest.TestCase):
         v.EXPECTED_SHA = self.old
         self.tmp.cleanup()
 
-    def write(self, path, prefix, missing=None, mutated=None, lab=False):
+    def write(self, path, prefix, missing=None, mutated=None, lab=False, old=False):
         with zipfile.ZipFile(path, "w") as z:
             for abi, data in self.data.items():
                 if abi != missing:
                     z.writestr(f"{prefix}/{abi}/{v.NAME}", bytes(data) + (b"altered" if abi == mutated else b""))
             if lab:
                 z.writestr(f"{prefix}/arm64-v8a/{v.LAB}", b"unapproved")
+            if old:
+                z.writestr(f"{prefix}/arm64-v8a/{v.OLD}", b"obsolete")
 
     def test_valid(self):
         self.write(self.apk, "lib")
@@ -62,6 +65,27 @@ class VerifyUpdaterCore(unittest.TestCase):
     def test_native_lab_never_ships(self):
         self.write(self.apk, "lib", lab=True)
         with self.assertRaises(AssertionError):
+            v.verify(self.apk, self.aar)
+
+    def test_full_or_missing_slim_export_rejected_even_with_matching_bytes(self):
+        original = self.data["arm64-v8a"][:]
+        for replacement in (original + v.FULL, original[:-len(v.SLIM)]):
+            with self.subTest(replacement=len(replacement)):
+                self.data["arm64-v8a"] = replacement
+                self.write(self.aar, "jni")
+                v.EXPECTED_SHA = hashlib.sha256(self.aar.read_bytes()).hexdigest()
+                self.write(self.apk, "lib")
+                with self.assertRaisesRegex(AssertionError, "wrong lightweight native profile"):
+                    v.verify(self.apk, self.aar)
+
+    def test_obsolete_metadata_rejected_in_both_archives(self):
+        self.write(self.apk, "lib", old=True)
+        with self.assertRaisesRegex(AssertionError, "obsolete updater JNI"):
+            v.verify(self.apk, self.aar)
+        self.write(self.aar, "jni", old=True)
+        v.EXPECTED_SHA = hashlib.sha256(self.aar.read_bytes()).hexdigest()
+        self.write(self.apk, "lib")
+        with self.assertRaisesRegex(AssertionError, "obsolete updater JNI"):
             v.verify(self.apk, self.aar)
 
     def test_alignment_even_with_matching_hash(self):
