@@ -110,6 +110,14 @@ class ApkInstallContractTest {
             service.lastIndexOf("publishResult(session, ok, completedMessage)"))
     }
 
+    @Test fun popupOutlineUsesSharedThemeAccentAndRoundedSurface() {
+        val activity = File("src/main/java/dev/n2k02/localadb/ApkInstallActivity.kt").readText()
+        val surface = activity.substringAfter(".widthIn(max = 460.dp)")
+            .substringBefore("tonalElevation = 6.dp")
+        assertTrue(surface.contains("shape = MaterialTheme.shapes.extraLarge"))
+        assertTrue(surface.contains("border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))"))
+    }
+
     @Test fun installerKeepsPrimaryActionsOutsideScrollableContent() {
         val activity = File("src/main/java/dev/n2k02/localadb/ApkInstallActivity.kt").readText()
         assertTrue(activity.contains("weight(1f, fill = false)"))
