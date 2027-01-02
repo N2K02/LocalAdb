@@ -24,6 +24,18 @@ class ApkInstallPopupPolicyTest {
         }
     }
 
+    @Test fun progressLabelsDescribeRealStagesWithoutShellCommands() {
+        assertEquals("Preparing installation", ApkInstallPopupPolicy.stageLabel(null))
+        assertEquals("Checking APK compatibility", ApkInstallPopupPolicy.stageLabel("Validating APK compatibility and signature"))
+        assertEquals("Connecting to Shizuku", ApkInstallPopupPolicy.stageLabel("Starting Shizuku installation service"))
+        assertEquals("Preparing installation", ApkInstallPopupPolicy.stageLabel("pm install-create: completed"))
+        assertEquals("Transferring APK", ApkInstallPopupPolicy.stageLabel("10:00:01  pm install-write: 75% transferred"))
+        assertEquals("APK transferred", ApkInstallPopupPolicy.stageLabel("pm install-write: completed"))
+        assertEquals("Applying package", ApkInstallPopupPolicy.stageLabel("pm install-commit: starting"))
+        assertEquals("Checking installed version", ApkInstallPopupPolicy.stageLabel("Verifying installed package version"))
+        assertEquals("Waiting for Android installer", ApkInstallPopupPolicy.stageLabel("Opening Android package installer"))
+    }
+
     @Test fun onlyVerifiedOtherPackagesHaveManualOpenAction() {
         assertFalse(ApkInstallPopupPolicy.canOpenInstalledApp(false, "example.app", "example.installer"))
         assertFalse(ApkInstallPopupPolicy.canOpenInstalledApp(true, "", "example.installer"))

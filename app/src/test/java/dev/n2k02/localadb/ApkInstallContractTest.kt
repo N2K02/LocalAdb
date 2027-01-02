@@ -98,7 +98,7 @@ class ApkInstallContractTest {
         val result = activity.substringAfter("// Dismissal is the primary action.")
             .substringBefore("ApkInstallUiState.Phase.INSTALLING ->")
         assertTrue(result.indexOf("Button(onClick = close") in 0 until result.indexOf("ApkInstallPopupPolicy.canOpenInstalledApp"))
-        assertTrue(result.contains("OutlinedButton(onClick = {"))
+        assertTrue(result.contains("TextButton(onClick = {"))
         assertTrue(result.contains("startActivity(launch)"))
         assertEquals(1, Regex("startActivity\\(launch\\)").findAll(activity).count())
         for (source in listOf(service, model, direct)) {
@@ -108,6 +108,18 @@ class ApkInstallContractTest {
         }
         assertTrue(service.indexOf("ApkInstallProvider.cleanup(applicationContext, session)") <
             service.lastIndexOf("publishResult(session, ok, completedMessage)"))
+    }
+
+    @Test fun installerKeepsPrimaryActionsOutsideScrollableContent() {
+        val activity = File("src/main/java/dev/n2k02/localadb/ApkInstallActivity.kt").readText()
+        assertTrue(activity.contains("weight(1f, fill = false)"))
+        assertTrue(activity.indexOf(".verticalScroll(rememberScrollState())") <
+            activity.indexOf("// Footer is outside the scrolling content."))
+        assertTrue(activity.indexOf("// Footer is outside the scrolling content.") <
+            activity.indexOf("Button(onClick = ::beginAdbInstall"))
+        assertTrue(activity.contains("enabled = !closing.value && shizuku.serviceReady"))
+        assertTrue(activity.contains("ApkInstallPopupPolicy.stageLabel("))
+        assertTrue(activity.contains("LaunchedEffect(state.activitySteps.lastOrNull())"))
     }
 
     @Test fun eachApkSessionUsesUniqueConstrainedUri() {

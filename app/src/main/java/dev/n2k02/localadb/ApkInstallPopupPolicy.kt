@@ -17,6 +17,25 @@ internal object ApkInstallPopupPolicy {
             it.contains("ADB package manager returned")
     } == true
 
+    /** User-facing stages do not expose shell commands or imply a completed install. */
+    fun stageLabel(stage: String?): String {
+        val detail = stage?.substringAfter("  ", stage).orEmpty()
+        return when {
+            detail.startsWith("Validating APK") -> "Checking APK compatibility"
+            detail.startsWith("Connecting to Shizuku") ||
+                detail.startsWith("Starting Shizuku") -> "Connecting to Shizuku"
+            detail.startsWith("pm install-create") -> "Preparing installation"
+            detail.startsWith("pm install-write: completed") -> "APK transferred"
+            detail.startsWith("pm install-write") -> "Transferring APK"
+            detail.startsWith("pm install-commit") -> "Applying package"
+            detail.startsWith("Verifying installed package") ||
+                detail.startsWith("Shizuku shell installer returned") ||
+                detail.startsWith("ADB package manager returned") -> "Checking installed version"
+            detail.startsWith("Opening Android package installer") -> "Waiting for Android installer"
+            else -> "Preparing installation"
+        }
+    }
+
     fun canOpenInstalledApp(verified: Boolean, target: String, ownPackage: String): Boolean =
         verified && target.isNotBlank() && target != ownPackage
 }

@@ -71,6 +71,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
@@ -244,18 +246,18 @@ class ApkInstallActivity : ComponentActivity() {
             }
             Surface(
                 modifier = Modifier
-                    .widthIn(max = 420.dp)
                     .fillMaxWidth(0.92f)
+                    .widthIn(max = 420.dp)
                     .wrapContentHeight(),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = MaterialTheme.shapes.extraLarge,
                 tonalElevation = 6.dp
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)
-                        .heightIn(max = 680.dp).verticalScroll(rememberScrollState()),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)
+                        .heightIn(max = 680.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -269,10 +271,20 @@ class ApkInstallActivity : ComponentActivity() {
                         Text("APK Installer", modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold)
-                        Text("LocalADB", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Image(painterResource(R.drawable.ic_localadb), contentDescription = null,
+                                modifier = Modifier.size(18.dp))
+                            Text("LocalADB", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    // Keep actions visible while long app names, details or logs scroll.
+                    Column(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (working) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -314,7 +326,10 @@ class ApkInstallActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(state.name.ifBlank { state.packageName },
                                     style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.SemiBold)
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(state.packageName, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(when {
                                     state.installedVersionUnknown -> "Current version unavailable"
                                     state.installedVersionCode == null -> "New installation"
@@ -324,16 +339,34 @@ class ApkInstallActivity : ComponentActivity() {
                                     else -> "Reinstall / same version code"
                                 }, style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Installed: " + when {
-                                    state.installedVersionUnknown -> "Unavailable"
-                                    state.installedVersionCode == null -> "Not installed"
-                                    !state.installedVersion.isNullOrBlank() -> state.installedVersion
-                                    else -> "Code ${state.installedVersionCode}"
-                                }, style = MaterialTheme.typography.bodySmall)
-                                Text("APK: " + state.version.ifBlank {
-                                    state.targetVersionCode?.let { "Code $it" } ?: "Unknown"
-                                }, style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        Surface(modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Installed: ", style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(when {
+                                        state.installedVersionUnknown -> "Unavailable"
+                                        state.installedVersionCode == null -> "Not installed"
+                                        !state.installedVersion.isNullOrBlank() -> state.installedVersion
+                                        else -> "Code ${state.installedVersionCode}"
+                                    }, style = MaterialTheme.typography.bodyMedium)
+                                }
+                                Text("→", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("APK: ", style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(state.version.ifBlank {
+                                        state.targetVersionCode?.let { "Code $it" } ?: "Unknown"
+                                    }, style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary)
+                                }
                             }
                         }
                     }
@@ -346,10 +379,16 @@ class ApkInstallActivity : ComponentActivity() {
                                 tint = if (shizuku.serviceReady) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.error)
                             Text(if (shizuku.serviceReady) "Shizuku ready" else "Shizuku not ready",
-                                style = MaterialTheme.typography.bodyMedium)
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (shizuku.serviceReady) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.error)
+                            Text("${"%.1f".format(state.size / 1048576.0)} MB",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (state.installedVersionCode != null) {
-                            Text("Compatible updates retain existing app data.",
+                            Text("App data is retained on compatible updates.",
                                 modifier = Modifier.fillMaxWidth(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -363,7 +402,7 @@ class ApkInstallActivity : ComponentActivity() {
                             ApkInstallUiState.Outcome.UNVERIFIED -> "Installation not verified"
                             else -> "Installation failed"
                         }
-                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Surface(shape = MaterialTheme.shapes.extraLarge,
@@ -375,14 +414,15 @@ class ApkInstallActivity : ComponentActivity() {
                                     tint = if (success) MaterialTheme.colorScheme.onPrimaryContainer
                                         else MaterialTheme.colorScheme.onErrorContainer)
                             }
-                            Text(resultTitle, style = MaterialTheme.typography.headlineSmall,
+                            Text(resultTitle, style = MaterialTheme.typography.titleLarge,
                                 textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
                             Text(state.name.ifBlank { state.packageName },
                                 style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                             if (success) {
-                                Text("Installation verified", color = MaterialTheme.colorScheme.primary,
+                                Text(state.version.ifBlank { "Installation verified" },
+                                    color = MaterialTheme.colorScheme.primary,
                                     style = MaterialTheme.typography.bodyMedium)
-                                Text("Choose Done to close without opening the app.",
+                                Text("Done closes the installer without opening the app.",
                                     style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else if (state.message.isNotBlank()) {
@@ -407,12 +447,13 @@ class ApkInstallActivity : ComponentActivity() {
                     if (state.phase == ApkInstallUiState.Phase.INSTALLING) {
                         val transferPercent = ApkInstallPopupPolicy.transferPercent(state.activitySteps)
                         val finalizing = ApkInstallPopupPolicy.isFinalizing(state.activitySteps.lastOrNull())
+                        val stageLabel = ApkInstallPopupPolicy.stageLabel(state.activitySteps.lastOrNull())
                         Column(modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (finalizing) "Finalizing package installation" else "Installing package",
+                                Text(if (finalizing) "Finalizing package installation" else stageLabel,
                                     modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.titleMedium)
                                 if (transferPercent != null && !finalizing) {
@@ -423,14 +464,14 @@ class ApkInstallActivity : ComponentActivity() {
                                 LinearProgressIndicator(
                                     progress = { transferPercent.coerceIn(0, 100) / 100f },
                                     modifier = Modifier.fillMaxWidth())
-                                Text("APK transfer $transferPercent% · package commit is separate",
-                                    style = MaterialTheme.typography.labelSmall)
+                                Text("APK transfer · package commit is separate",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
                                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                             }
-                            state.activitySteps.lastOrNull()?.let { step ->
-                                Text(step.substringAfter("  ", step),
-                                    style = MaterialTheme.typography.bodySmall,
+                            if (finalizing) {
+                                Text(stageLabel, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -443,7 +484,7 @@ class ApkInstallActivity : ComponentActivity() {
                         }, modifier = Modifier.fillMaxWidth()) {
                             Icon(if (showMore) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                 contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text(if (showMore) "Show less" else "APK details · Show more")
+                            Text(if (showMore) "Show less" else if (ready) "APK details · Show more" else "Installation details · Show more")
                         }
                     }
                     if (ready && showMore) {
@@ -452,9 +493,11 @@ class ApkInstallActivity : ComponentActivity() {
                             color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                             Column(modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(state.packageName, style = MaterialTheme.typography.bodySmall)
-                                Text("${"%.1f".format(state.size / 1048576.0)} MB",
-                                    style = MaterialTheme.typography.bodySmall)
+                                Text("Package: ${state.packageName}", style = MaterialTheme.typography.bodySmall)
+                                state.installedVersionCode?.let { Text("Installed version code: $it",
+                                    style = MaterialTheme.typography.bodySmall) }
+                                state.targetVersionCode?.let { Text("APK version code: $it",
+                                    style = MaterialTheme.typography.bodySmall) }
                             }
                         }
                     }
@@ -468,7 +511,7 @@ class ApkInstallActivity : ComponentActivity() {
                                 Text("Live activity", style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold)
                                 val logScrollState = rememberScrollState()
-                                LaunchedEffect(state.activitySteps.size) {
+                                LaunchedEffect(state.activitySteps.lastOrNull()) {
                                     logScrollState.animateScrollTo(logScrollState.maxValue)
                                 }
                                 Column(modifier = Modifier.fillMaxWidth()
@@ -541,9 +584,14 @@ class ApkInstallActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodyMedium)
                         }
                     }
+                    }
+                    if (!working) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    // Footer is outside the scrolling content.
                     when (state.phase) {
                         ApkInstallUiState.Phase.READY -> {
-                            Button(onClick = ::beginAdbInstall, enabled = !closing.value,
+                            Button(onClick = ::beginAdbInstall, enabled = !closing.value && shizuku.serviceReady,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                                 shape = MaterialTheme.shapes.extraLarge) {
                                 Text("Install with Shizuku")
@@ -598,7 +646,7 @@ class ApkInstallActivity : ComponentActivity() {
                                     packageManager.getLaunchIntentForPackage(state.packageName)
                                 }
                                 if (launch != null) {
-                                    OutlinedButton(onClick = {
+                                    TextButton(onClick = {
                                         if (!closing.value) {
                                             try {
                                                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
