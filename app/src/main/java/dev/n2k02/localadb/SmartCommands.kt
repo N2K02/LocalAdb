@@ -218,8 +218,17 @@ internal object CommandAdvisor {
 
     private fun closest(word: String): String? {
         if (word.length < 2) return null
-        val reach = if (word.length <= 4) 1 else 2
-        val ranked = commands.map { it to distance(word.lowercase(java.util.Locale.ROOT), it) }
+        val normalized = word.lowercase(java.util.Locale.ROOT)
+        NativeCommandRank.closest(normalized, commands)?.let { index ->
+            return commands.getOrNull(index - 1)
+        }
+        return closestKotlinForTesting(normalized, commands)
+    }
+
+    internal fun closestKotlinForTesting(normalized: String, names: List<String>): String? {
+        val reach = if (normalized.length <= 4) 1 else 2
+        val ranked = names.filter { kotlin.math.abs(normalized.length - it.length) <= reach }
+            .map { it to distance(normalized, it) }
             .filter { it.second in 1..reach }.sortedBy { it.second }
         // Two equally close names would be a guess.
         if (ranked.isEmpty() || ranked.size > 1 && ranked[0].second == ranked[1].second) return null

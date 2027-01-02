@@ -5,6 +5,7 @@
 use core::ffi::c_void;
 
 mod command_rank;
+mod command_typo;
 mod privilege;
 
 const INVALID: i64 = i64::MIN;

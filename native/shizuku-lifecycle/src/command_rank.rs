@@ -1,6 +1,8 @@
 //! Pure, bounded command-assistant ranking. Only numeric term weights, masks
 //! and preference bonuses cross JNI; no query text, package names, commands,
-//! output, device identifiers or execution context. No storage or privileges.
+//! output, device identifiers or execution context in numeric rank packets.
+//! Version 2 accepts only an isolated ASCII typo token and catalog names.
+//! No storage or privileges.
 use core::ffi::c_void;
 
 const MAX_CANDIDATES: usize = 64;
@@ -182,7 +184,11 @@ pub unsafe extern "system" fn Java_dev_n2k02_localadb_NativeCommandRank_nativeRa
             return INVALID;
         }
         let input = core::slice::from_raw_parts(bytes, length as usize);
-        rank(input).unwrap_or(INVALID)
+        if input.starts_with(&2u32.to_le_bytes()) {
+            super::command_typo::closest(input).unwrap_or(INVALID)
+        } else {
+            rank(input).unwrap_or(INVALID)
+        }
     }
 }
 

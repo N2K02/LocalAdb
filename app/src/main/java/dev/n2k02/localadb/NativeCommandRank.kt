@@ -34,6 +34,8 @@ internal object NativeCommandRank {
 
     private val used = AtomicBoolean(false)
     private val diagnostic = AtomicBoolean(false)
+    private val typoUsed = AtomicBoolean(false)
+    internal val typoUsedForTesting: Boolean get() = enabled && typoUsed.get()
     val available: Boolean get() = enabled
     internal val nativeUsedForTesting: Boolean get() = enabled && used.get()
 
@@ -91,6 +93,38 @@ internal object NativeCommandRank {
         }
         if (result.isNotEmpty()) used.set(true)
         return result
+    }
+
+    /** One batched advisory kernel; null means managed fallback, zero means
+     * no unique hint. Never pass a full command, output, or arguments. */
+    fun closest(word: String, names: List<String>): Int? {
+        fun valid(s: String) = s.length in 1..64 &&
+            s.all { it in 'a'..'z' || it in '0'..'9' || it in "_.-" }
+        if (!enabled || word.length < 2 || !valid(word) || names.size !in 1..64 ||
+            names.any { !valid(it) }) return null
+        val bytes = HEADER + word.length + names.sumOf { 4 + it.length }
+        if (bytes > MAX_BYTES) return null
+        val buffer = scratch.get() ?: return null
+        buffer.clear()
+        buffer.putInt(2).putInt(names.size).putInt(word.length)
+        repeat(7) { buffer.putInt(0) }
+        word.forEach { buffer.put(it.code.toByte()) }
+        names.forEach { name ->
+            buffer.putInt(name.length)
+            name.forEach { buffer.put(it.code.toByte()) }
+        }
+        val index = try {
+            nativeRank(buffer, buffer.position())
+        } catch (_: LinkageError) {
+            enabled = false
+            return null
+        } catch (_: SecurityException) {
+            enabled = false
+            return null
+        }
+        if (index !in 0L..names.size.toLong()) return null
+        typoUsed.set(true)
+        return index.toInt()
     }
 
     /** A privacy-safe, once-per-process marker only from the actual UI path. */

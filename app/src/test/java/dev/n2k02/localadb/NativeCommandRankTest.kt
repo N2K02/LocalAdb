@@ -57,6 +57,35 @@ class NativeCommandRankTest {
             1.0, false, 0L, DoubleArray(3), 2))
     }
 
+    @Test fun commandAdvisorUsesNativeWithOriginalTieAndDistanceParity() {
+        // Actual production advice entry point (no shell execution).
+        assertEquals("getprop name", CommandAdvisor.advise("getporp name",
+            "getporp: inaccessible or not found", 127, null)?.fix)
+        if (System.getProperty("localadb.shizuku.native.required") == "true")
+            assertTrue("production typo advice must invoke JNI", NativeCommandRank.typoUsedForTesting)
+        val random = Random(20270102)
+        val names = AdbCommandCompletion.commandCatalog.map { it.substringBefore(' ') }.distinct()
+        val queries = names.flatMap { name ->
+            if (name.length < 2) emptyList() else listOf(name, name.dropLast(1),
+                name.takeLast(1) + name.dropLast(1), name + "x",
+                name.take(1) + "x" + name.drop(1))
+        } + List(500) { List(random.nextInt(2, 18)) { ('a'..'f').random(random) }.joinToString("") }
+        for (query in queries.filter { it.length >= 2 }) {
+            val result = NativeCommandRank.closest(query, names)
+            if (NativeCommandRank.available) {
+                assertNotNull(query, result)
+                assertEquals(query, CommandAdvisor.closestKotlinForTesting(query, names),
+                    names.getOrNull(result!! - 1))
+            } else assertNull(result)
+        }
+        assertNull(NativeCommandRank.closest("a/b", names))
+        assertNull(NativeCommandRank.closest("a".repeat(65), names))
+        if (NativeCommandRank.available) {
+            assertEquals(0, NativeCommandRank.closest("ab", listOf("ac", "ad")))
+            assertEquals(2, NativeCommandRank.closest("getporp", listOf("pm", "getprop")))
+        }
+    }
+
     @Test fun actualJniRejectsHeapShortAndMalformedBuffers() {
         if (!NativeCommandRank.available) return
         val method = NativeCommandRank::class.java.getDeclaredMethod("nativeRank",
