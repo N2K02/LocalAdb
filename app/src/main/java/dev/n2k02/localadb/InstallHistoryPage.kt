@@ -1,8 +1,10 @@
 package dev.n2k02.localadb
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -11,6 +13,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -19,50 +26,171 @@ import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
 
+internal fun installationHistoryTone(status: String): DashboardTone = when (status) {
+    "Installed" -> DashboardTone.GOOD
+    "Failed" -> DashboardTone.ERROR
+    "Cancelled" -> DashboardTone.NEUTRAL
+    else -> DashboardTone.WARN
+}
+
+internal fun installationHistoryVersion(name: String, code: Long?): String =
+    listOfNotNull(name.takeIf { it.isNotBlank() }, code?.let { "($it)" })
+        .joinToString(" ").ifBlank { "Unknown / not installed" }
+
 @Composable
 internal fun InstallHistoryPage(modifier: Modifier = Modifier) {
     val c = LocalContext.current.applicationContext
     val revision by InstallHistory.revision.collectAsState()
     val records by produceState(emptyList<JSONObject>(), revision) {
-        while (true) { value = withContext(Dispatchers.IO) { runCatching { InstallHistory.read(c) }.getOrDefault(emptyList()) }; delay(60_000) }
+        while (true) {
+            value = withContext(Dispatchers.IO) { runCatching { InstallHistory.read(c) }.getOrDefault(emptyList()) }
+            delay(60_000)
+        }
     }
     var query by rememberSaveable { mutableStateOf("") }
-    val filtered = records.filter { it.optString("name").contains(query, true) || it.optString("package").contains(query, true) }
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val filtered = remember(records, query) {
+        records.filter { it.optString("name").contains(query, true) || it.optString("package").contains(query, true) }
+    }
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         item {
-            Text("Last 3 days · ${records.size} attempts", style = MaterialTheme.typography.titleMedium)
-            Text("Automatically deleted after 72 hours. Stored only on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Last 3 days", style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold)
+                    Text("Stored on device · deleted after 72 hours",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                ModernStatusChip("${records.size} attempts", DashboardTone.NEUTRAL, compact = true)
+            }
         }
         if (records.isNotEmpty()) item {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-                placeholder = { Text("Find an app") }, leadingIcon = { Icon(Icons.Rounded.Search, null) })
-        }
-        if (filtered.isEmpty()) item { Text(if (records.isEmpty()) "No recorded installations yet" else "No matching applications", Modifier.padding(vertical = 24.dp)) }
-        items(filtered, key = { it.optString("id") }) { entry ->
-            var expanded by rememberSaveable { mutableStateOf(false) }
-            Card {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(entry.optString("name").ifBlank { entry.optString("package") }, style = MaterialTheme.typography.titleLarge)
-                    Text(entry.optString("package"), style = MaterialTheme.typography.bodySmall)
-                    Text(entry.optString("status"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    fun version(name: String, code: String): String = listOfNotNull(entry.optString(name).takeIf { it.isNotBlank() },
-                        if (entry.isNull(code)) null else "(${entry.optLong(code)})").joinToString(" ").ifBlank { "Unknown / not installed" }
-                    Text("Previous: " + version("previous", "previous_code"))
-                    Text((if (entry.optString("status") == "Installed") "Installed: " else "Target: ") + version("target", "target_code"))
-                    Text(DateFormat.getDateTimeInstance().format(Date(entry.optLong("finished", entry.optLong("started")))), style = MaterialTheme.typography.bodySmall)
-                    Text(entry.optString("method"), style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Installation details", Modifier.weight(1f))
-                        Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+            OutlinedTextField(
+                value = query, onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                shape = MaterialTheme.shapes.large,
+                placeholder = { Text("Find an app") },
+                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Rounded.Close, "Clear search")
                     }
-                    if (expanded) {
-                        if (entry.optString("apk").isNotBlank()) Text("APK: " + entry.optString("apk"))
-                        Text(entry.optString("details", "No verified terminal result was recorded."))
+                }
+            )
+        }
+        if (filtered.isEmpty()) item {
+            Text(if (records.isEmpty()) "No recorded installations yet" else "No matching applications",
+                Modifier.padding(horizontal = 4.dp, vertical = 20.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items(filtered, key = { it.optString("id") }) { entry ->
+            InstallationHistoryRow(entry)
+        }
+    }
+}
+
+@Composable
+private fun InstallationHistoryRow(entry: JSONObject) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val status = entry.optString("status").ifBlank { "Not verified" }
+    val tone = installationHistoryTone(status)
+    val name = entry.optString("name").ifBlank { entry.optString("package") }
+    val timestamp = entry.optLong("finished", entry.optLong("started"))
+    val date = remember(timestamp) { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(timestamp)) }
+    val previous = installationHistoryVersion(entry.optString("previous"),
+        if (entry.isNull("previous_code")) null else entry.optLong("previous_code"))
+    val target = installationHistoryVersion(entry.optString("target"),
+        if (entry.isNull("target_code")) null else entry.optLong("target_code"))
+    val targetLabel = if (status == "Installed") "Installed" else "Target"
+    val method = entry.optString("method")
+    val icon = when (tone) {
+        DashboardTone.GOOD -> Icons.Rounded.CheckCircle
+        DashboardTone.ERROR -> Icons.Rounded.ErrorOutline
+        DashboardTone.NEUTRAL -> Icons.Rounded.Info
+        else -> Icons.Rounded.Schedule
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .clickable(role = Role.Button, onClickLabel = if (expanded) "Hide installation details" else "Show installation details") {
+                        expanded = !expanded
+                    }
+                    .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(shape = MaterialTheme.shapes.medium, color = tone.uiAccent.copy(alpha = 0.12f),
+                    modifier = Modifier.size(36.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(icon, null, tint = tone.uiAccent, modifier = Modifier.size(20.dp))
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                    Text(status, style = MaterialTheme.typography.labelMedium, color = tone.uiAccent)
+                    Text(listOf(method, date).filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null, modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (expanded) {
+                HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                SelectionContainer {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        InstallationHistoryDetail("Package", entry.optString("package"))
+                        InstallationHistoryDetail("Previous", previous)
+                        InstallationHistoryDetail(targetLabel, target)
+                        InstallationHistoryDetail("Method", method)
+                        InstallationHistoryDetail("Date", remember(timestamp) {
+                            DateFormat.getDateTimeInstance().format(Date(timestamp))
+                        })
+                        if (entry.optString("apk").isNotBlank()) InstallationHistoryDetail("APK", entry.optString("apk"))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text("Installation details", style = MaterialTheme.typography.labelLarge)
+                        Text(entry.optString("details", "No verified terminal result was recorded."),
+                            style = MaterialTheme.typography.bodySmall)
                         val stages = entry.optJSONArray("stages")
-                        if (stages != null) for (i in 0 until stages.length()) Text(stages.optString(i), style = MaterialTheme.typography.bodySmall)
+                        if (stages != null && stages.length() > 0) {
+                            Text("Activity", style = MaterialTheme.typography.labelLarge)
+                            for (i in 0 until stages.length()) Text(stages.optString(i),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun InstallationHistoryDetail(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top) {
+        Text(label, modifier = Modifier.width(76.dp), style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value.ifBlank { "Unknown" }, modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall)
     }
 }
