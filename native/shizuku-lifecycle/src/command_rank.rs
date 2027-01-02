@@ -71,20 +71,20 @@ fn rank(input: &[u8]) -> Option<i64> {
             return None;
         }
         qualifying |= title | command;
-        let mut found = title | command | description;
-        while found != 0 {
-            let i = found.trailing_zeros() as usize;
-            let bit = 1u64 << i;
-            found &= found - 1;
-            coverage[i] += weight;
-            scores[i] += weight
-                * if title & bit != 0 {
-                    3.0
-                } else if command & bit != 0 {
-                    2.0
-                } else {
-                    1.0
-                };
+        // Disjoint masks preserve title > command > description priority.
+        // Compute each score contribution once per term, not per candidate.
+        // A candidate receives exactly one addition in the original term order.
+        for (mut found, contribution) in [
+            (title, weight * 3.0),
+            (command & !title, weight * 2.0),
+            (description & !(title | command), weight),
+        ] {
+            while found != 0 {
+                let i = found.trailing_zeros() as usize;
+                found &= found - 1;
+                coverage[i] += weight;
+                scores[i] += contribution;
+            }
         }
     }
 
@@ -215,6 +215,150 @@ mod tests {
             b.extend(v.to_le_bytes());
         }
         b
+    }
+
+    // Previous per-candidate scoring, independently retained for parity.
+    fn reference_rank(input: &[u8]) -> Option<i64> {
+        let mut r = Reader(input);
+        if r.u32()? != 1 {
+            return None;
+        }
+        let count = r.u32()? as usize;
+        let term_count = r.u32()? as usize;
+        let limit = r.u32()? as usize;
+        let needed = r.f64()?;
+        let app_mask = r.u64()?;
+        let target = r.u32()?;
+        if r.u32()? != 0
+            || !(1..=MAX_CANDIDATES).contains(&count)
+            || !(1..=MAX_TERMS).contains(&term_count)
+            || !(1..=MAX_RESULTS).contains(&limit)
+            || !needed.is_finite()
+            || needed <= 0.0
+            || target > 1
+            || input.len() != HEADER + term_count * TERM_BYTES + count * 8
+        {
+            return None;
+        }
+        let valid = u64::MAX >> (MAX_CANDIDATES - count);
+        if app_mask & !valid != 0 {
+            return None;
+        }
+        let mut coverage = [0.0; MAX_CANDIDATES];
+        let mut scores = [0.0; MAX_CANDIDATES];
+        let mut qualifying = 0;
+        for _ in 0..term_count {
+            let weight = r.f64()?;
+            let title = r.u64()?;
+            let command = r.u64()?;
+            let description = r.u64()?;
+            if !weight.is_finite() || weight <= 0.0 || (title | command | description) & !valid != 0 {
+                return None;
+            }
+            qualifying |= title | command;
+            let mut found = title | command | description;
+            while found != 0 {
+                let i = found.trailing_zeros() as usize;
+                let bit = 1u64 << i;
+                found &= found - 1;
+                coverage[i] += weight;
+                scores[i] += weight
+                    * if title & bit != 0 {
+                        3.0
+                    } else if command & bit != 0 {
+                        2.0
+                    } else {
+                        1.0
+                    };
+            }
+        }
+
+        // Keep only top K. Iterate in catalog order and move a result only on a
+        // strict improvement, preserving the Kotlin stable-sort behavior on ties.
+        let mut picks = [0u8; MAX_RESULTS];
+        let mut best = [f64::NEG_INFINITY; MAX_RESULTS];
+        for (i, score) in scores.iter().enumerate().take(count) {
+            let bonus = r.f64()?;
+            if !bonus.is_finite() || !coverage[i].is_finite() || !score.is_finite() {
+                return None;
+            }
+            let bit = 1u64 << i;
+            if qualifying & bit == 0
+                || coverage[i] / needed < 0.6
+                || (target != 0 && app_mask & bit == 0)
+            {
+                continue;
+            }
+            let final_score = score + bonus
+                - if target == 0 && app_mask & bit != 0 {
+                    0.5
+                } else {
+                    0.0
+                };
+            if !final_score.is_finite() {
+                return None;
+            }
+            for j in 0..limit {
+                if final_score > best[j] {
+                    for k in (j + 1..limit).rev() {
+                        best[k] = best[k - 1];
+                        picks[k] = picks[k - 1];
+                    }
+                    best[j] = final_score;
+                    picks[j] = (i + 1) as u8;
+                    break;
+                }
+            }
+        }
+        if !r.0.is_empty() {
+            return None;
+        }
+        let mut packed = 0u64;
+        for (i, p) in picks.iter().enumerate() {
+            packed |= u64::from(*p) << (i * 8);
+        }
+        Some(packed as i64)
+    }
+
+    #[test]
+    fn disjoint_term_masks_match_prior_ranking() {
+        let mut seed = 47u64;
+        let mut random = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            seed
+        };
+        for case in 0..1024 {
+            let count = 1 + (case % MAX_CANDIDATES);
+            let valid = u64::MAX >> (MAX_CANDIDATES - count);
+            let term_count = 1 + (case % MAX_TERMS);
+            let terms: Vec<_> = (0..term_count)
+                .map(|i| {
+                    let title = random() & valid;
+                    let command = random() & valid;
+                    let description = random() & valid;
+                    let weight = if case % 31 == 0 && i == 0 {
+                        f64::MAX
+                    } else {
+                        ((random() % 128) + 1) as f64 / 8.0
+                    };
+                    (weight, title, command, description)
+                })
+                .collect();
+            let bonuses: Vec<_> = (0..count)
+                .map(|_| (random() % 32) as f64 / 8.0)
+                .collect();
+            let apps = random() & valid;
+            let target = (case % 2) as u32;
+            let needed = (term_count as f64) * 4.0;
+            let p = packet(needed, apps, target, &terms, &bonuses,
+                (1 + case % MAX_RESULTS) as u32);
+            assert_eq!(rank(&p), reference_rank(&p), "case {case}");
+        }
+        for masks in [(1, 1, 1), (0, 1, 1), (0, 0, 1)] {
+            let (title, command, description) = masks;
+            let p = packet(1.0, 0, 0, &[(1.0, title, command, description)], &[0.0], 1);
+            assert_eq!(rank(&p), reference_rank(&p));
+        }
     }
 
     #[test]
