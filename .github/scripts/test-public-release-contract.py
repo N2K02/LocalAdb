@@ -37,7 +37,7 @@ class PublicReleaseContract(unittest.TestCase):
         build = (ROOT / 'app/build.gradle.kts').read_text()
         settings = (ROOT / 'settings.gradle.kts').read_text()
         self.assertEqual(validate(build, settings), [UP])
-        for changed in (build.replace(UP, "0.1.0-exp-unreviewed"), build.replace(UP_SHA, "bad"),
+        for changed in (build.replace(UP, "0.1.0-exp-unreviewed"), build.replace(UP, "0.1.0-exp-118da9bb39a9"), build.replace(UP_SHA, "bad"),
                         build.replace(NET_SHA, "bad"), build.replace("dependsOn(verifyExperimentalUpdaterArtifacts)", ""),
                         build.replace("requested.version == networkCoreVersion", ""),
                         build.replace("selected.version == networkCoreVersion", ""),

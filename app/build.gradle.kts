@@ -53,7 +53,7 @@ android {
 }
 dependencies {
     implementation("dev.n2k02:theme:0.1.21")
-    implementation("dev.n2k02:updater:0.1.0-exp-118da9bb39a9")
+    implementation("dev.n2k02:updater:0.1.0-exp-3de2e7f2c331")
     implementation("dev.n2k02:adb-core:0.1.0-exp-c99288d07829")
     implementation("androidx.compose.material3:material3:1.6.0-alpha03")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
@@ -73,8 +73,8 @@ dependencies {
 // LocalADB uses its separate ADB transport; NetworkCore is updater-only.
 configurations.configureEach {
     resolutionStrategy.dependencySubstitution {
-        substitute(module("dev.n2k02:networkcore:0.1.0-exp-1052b244eaee"))
-            .using(module("dev.n2k02:networkcore-updater:0.1.0-exp-1052b244eaee"))
+        substitute(module("dev.n2k02:networkcore:0.1.0-exp-504f687a4a62"))
+            .using(module("dev.n2k02:networkcore-updater:0.1.0-exp-504f687a4a62"))
     }
 }
 val verifyComposeMaterial3RuntimeAbi = tasks.register("verifyComposeMaterial3RuntimeAbi") {
@@ -82,7 +82,7 @@ val verifyComposeMaterial3RuntimeAbi = tasks.register("verifyComposeMaterial3Run
     description = "Fail the build if Material 3's compile and runtime versions diverge"
     doLast {
         val expected = "1.6.0-alpha03"
-        val sharedPins = mapOf("theme" to "0.1.21", "updater" to "0.1.0-exp-118da9bb39a9", "adb-core" to "0.1.0-exp-c99288d07829")
+        val sharedPins = mapOf("theme" to "0.1.21", "updater" to "0.1.0-exp-3de2e7f2c331", "adb-core" to "0.1.0-exp-c99288d07829")
         listOf("debugCompileClasspath", "debugRuntimeClasspath", "releaseCompileClasspath", "releaseRuntimeClasspath").forEach { configurationName ->
             val resolution = configurations.getByName(configurationName).incoming.resolutionResult
             val resolvedModules = resolution.allComponents.mapNotNull { it.moduleVersion }
@@ -105,7 +105,7 @@ val verifyComposeMaterial3RuntimeAbi = tasks.register("verifyComposeMaterial3Run
             // not a LocalADB API. Verify the exact selected runtime component
             // and actual published updater dependency edge; don't introduce
             // a redundant app-level dependency to satisfy a compile check.
-            val networkCoreVersion = "0.1.0-exp-1052b244eaee"
+            val networkCoreVersion = "0.1.0-exp-504f687a4a62"
             check(resolvedModules.none { it.group == "dev.n2k02" && it.name == "networkcore" }) { "$configurationName contains incompatible full NetworkCore" }
             val core = resolvedModules.filter { it.group == "dev.n2k02" && it.name == "networkcore-updater" }
             check(core.all { it.version == networkCoreVersion }) {
@@ -118,7 +118,7 @@ val verifyComposeMaterial3RuntimeAbi = tasks.register("verifyComposeMaterial3Run
                     val selected = edge.selected.moduleVersion
                     val requested = edge.requested as? org.gradle.api.artifacts.component.ModuleComponentSelector
                     parent?.group == "dev.n2k02" && parent.name == "updater" &&
-                        parent.version == "0.1.0-exp-118da9bb39a9" &&
+                        parent.version == "0.1.0-exp-3de2e7f2c331" &&
                         requested?.group == "dev.n2k02" && requested.module == "networkcore" &&
                         requested.version == networkCoreVersion &&
                         selected?.group == "dev.n2k02" && selected.name == "networkcore-updater" &&
@@ -139,7 +139,7 @@ val verifySharedUpdaterVersion = tasks.register("verifySharedUpdaterVersion") {
             .filter { it.group == "dev.n2k02" && it.name == "updater" }
             .mapNotNull { it.version }
         check(versions.isNotEmpty() && versions.all {
-            if (it == "0.1.0-exp-118da9bb39a9") {
+            if (it == "0.1.0-exp-3de2e7f2c331") {
                 // Explicit owner-approved immutable experimental package, with
                 // exact external artifact verification before all app builds.
                 System.getenv("GITHUB_REF_NAME") != "main"
@@ -236,10 +236,10 @@ val verifiedNetworkCoreAar = layout.buildDirectory.file("verified-shared-package
 val verifyExperimentalUpdaterArtifacts = tasks.register("verifyExperimentalUpdaterArtifacts") {
     group = "verification"
     val updaterAar = configurations.detachedConfiguration(
-        dependencies.create("dev.n2k02:updater:0.1.0-exp-118da9bb39a9@aar"))
+        dependencies.create("dev.n2k02:updater:0.1.0-exp-3de2e7f2c331@aar"))
     updaterAar.isTransitive = false
     val networkAar = configurations.detachedConfiguration(
-        dependencies.create("dev.n2k02:networkcore-updater:0.1.0-exp-1052b244eaee@aar"))
+        dependencies.create("dev.n2k02:networkcore-updater:0.1.0-exp-504f687a4a62@aar"))
     networkAar.isTransitive = false
     inputs.files(updaterAar, networkAar)
     outputs.file(verifiedNetworkCoreAar)

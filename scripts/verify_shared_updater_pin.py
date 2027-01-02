@@ -4,9 +4,9 @@ from pathlib import Path
 import os
 import re
 
-UP = "0.1.0-exp-118da9bb39a9"
+UP = "0.1.0-exp-3de2e7f2c331"
 UP_SHA = "e43e422e92539bf870eb2dd0bd4e2c20a121e082e5e4bb79f49e06c5e6b4451f"
-NET = "0.1.0-exp-1052b244eaee"
+NET = "0.1.0-exp-504f687a4a62"
 NET_SHA = "298842d3409e41eabb88a9b21e39bf59fed641d81588f48f4f8a75f93d39d8ed"
 PATTERN = re.compile(r'\b(?:implementation|api|compileOnly|runtimeOnly|\w+Implementation)\s*\(\s*["\']dev\.n2k02:updater:([^"\']+)["\']\s*\)')
 

@@ -75,8 +75,8 @@ LocalAdb logo/name; it never renders the 108dp launcher icon full-size.
 ## Shared updater experimental dependency
 
 This experimental branch uses independently verified immutable updater
-`0.1.0-exp-118da9bb39a9` and its explicitly substituted lightweight transitive NetworkCore
-`0.1.0-exp-1052b244eaee`. The build checks the exact original AAR hashes,
+`0.1.0-exp-3de2e7f2c331` and its explicitly substituted lightweight transitive NetworkCore
+`0.1.0-exp-504f687a4a62`. The build checks the exact original AAR hashes,
 updater on all four debug/release classpaths, exact transitive NetworkCore
 runtime dependency edge, exact lightweight native JNI bytes and 16KiB ELF
 alignment (no native TLS lab). This exact exception cannot publish a main
