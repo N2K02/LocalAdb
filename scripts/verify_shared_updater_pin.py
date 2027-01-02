@@ -4,10 +4,10 @@ from pathlib import Path
 import os
 import re
 
-UP = "0.1.0-exp-a75ac468a5bf"
-UP_SHA = "f3377ae899420df89815a68bd5febd8afcdb9c44ee3825d44e728d3f9254cbb1"
-NET = "0.1.0-exp-0da0bf8b156e"
-NET_SHA = "274d5549e4918b3be87618b368bcd51a68c9b189e5e4a87ead7b5eaf1c52bcb7"
+UP = "0.1.0-exp-118da9bb39a9"
+UP_SHA = "e43e422e92539bf870eb2dd0bd4e2c20a121e082e5e4bb79f49e06c5e6b4451f"
+NET = "0.1.0-exp-1052b244eaee"
+NET_SHA = "298842d3409e41eabb88a9b21e39bf59fed641d81588f48f4f8a75f93d39d8ed"
 PATTERN = re.compile(r'\b(?:implementation|api|compileOnly|runtimeOnly|\w+Implementation)\s*\(\s*["\']dev\.n2k02:updater:([^"\']+)["\']\s*\)')
 
 def validate(source, settings, minimum=(0, 1, 19), stable=False):
@@ -24,13 +24,15 @@ def validate(source, settings, minimum=(0, 1, 19), stable=False):
         for marker in (UP_SHA, NET_SHA, f'val networkCoreVersion = "{NET}"', 'configurationName.endsWith("RuntimeClasspath")',
                        'requested.version == networkCoreVersion', 'selected.version == networkCoreVersion',
                        'check(core.size == 1)',
-                       f'dev.n2k02:updater:{UP}@aar', f'dev.n2k02:networkcore:{NET}@aar',
+                       f'dev.n2k02:updater:{UP}@aar', f'dev.n2k02:networkcore-updater:{NET}@aar',
+                       'dependencySubstitution', 'selected.name == "networkcore-updater"',
+                       'resolvedModules.none { it.group == "dev.n2k02" && it.name == "networkcore" }',
                        'updaterAar.isTransitive = false', 'networkAar.isTransitive = false',
                        'dependsOn(verifyExperimentalUpdaterArtifacts)'):
             if marker not in source:
                 raise ValueError(f"Missing exact approved experimental artifact gate: {marker}")
-        if '"n2k02NetworkCore" to "networkcore"' not in settings:
-            raise ValueError("Missing exact regular NetworkCore Maven repository")
+        if '"n2k02NetworkCore" to "networkcore"' not in settings or 'includeModule("dev.n2k02", "networkcore-updater")' not in settings:
+            raise ValueError("Missing scoped lightweight NetworkCore Maven repository")
         return versions
     for version in versions:
         if not re.fullmatch(r'\d+(?:\.\d+){2,}', version) or tuple(map(int, version.split('.'))) < minimum:

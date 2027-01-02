@@ -42,6 +42,10 @@ class PublicReleaseContract(unittest.TestCase):
             validate(build, settings, stable=True)
         with self.assertRaises(ValueError):
             validate(build, settings.replace('"n2k02NetworkCore" to "networkcore"', ""))
+        with self.assertRaises(ValueError):
+            validate(build, settings.replace('includeModule("dev.n2k02", "networkcore-updater")', ""))
+        with self.assertRaises(ValueError):
+            validate(build.replace('dependencySubstitution', 'disabledSubstitution'), settings)
         old = build.replace(UP, "0.1.54")
         self.assertEqual(validate(old, settings, stable=True), ["0.1.54"])
 

@@ -75,10 +75,10 @@ LocalAdb logo/name; it never renders the 108dp launcher icon full-size.
 ## Shared updater experimental dependency
 
 This experimental branch uses independently verified immutable updater
-`0.1.0-exp-a75ac468a5bf` and its regular transitive NetworkCore
-`0.1.0-exp-0da0bf8b156e`. The build checks the exact original AAR hashes,
+`0.1.0-exp-118da9bb39a9` and its explicitly substituted lightweight transitive NetworkCore
+`0.1.0-exp-1052b244eaee`. The build checks the exact original AAR hashes,
 updater on all four debug/release classpaths, exact transitive NetworkCore
-runtime dependency edge, regular native JNI bytes and 16KiB ELF
+runtime dependency edge, exact lightweight native JNI bytes and 16KiB ELF
 alignment (no native TLS lab). This exact exception cannot publish a main
 build; switch to a reviewed stable shared release before stable approval.
 The disposable minified emulator is manual-only. In Actions → Build APK → Run workflow, enable `emulator_smoke` to exercise the actual Installed/build UI, restore the initial update channel, and perform startup/navigation/reboot checks. This run uploads artifacts but publishes no release. Normal PR and main builds skip emulator setup and boot, while retaining unit tests, lint, R8 minification, signed APK identity/signature and native alignment/payload checks. Real-device runtime testing remains necessary.
